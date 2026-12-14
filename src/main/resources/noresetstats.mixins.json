@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "com.speedrunstats.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "client": [
+    "TitleScreenMixin",
+    "InGameHudMixin",
+    "ScreenAddButtonInvoker"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

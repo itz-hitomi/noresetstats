@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "noresetstats",
+  "version": "1.0.0+1.16.1",
+  "name": "NoResetStats",
+  "description": "Reads SpeedRunIGT results from all saves, shows live completed-run statistics on the title screen and a fixed-size top-centre in-game HUD strip, and exports all run data from a title-screen button.",
+  "authors": [
+    "nore"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.speedrunstats.SpeedrunStatsClient"
+    ]
+  },
+  "mixins": [
+    "noresetstats.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "minecraft": "1.16.1"
+  },
+  "suggests": {
+    "speedrunigt": "*"
+  }
+}

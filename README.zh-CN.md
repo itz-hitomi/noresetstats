@@ -1,0 +1,143 @@
+# NoResetStats
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+![Minecraft 1.16.1](https://img.shields.io/badge/Minecraft-1.16.1-3C8527)
+![Fabric](https://img.shields.io/badge/Fabric-0.18.1-1976D2)
+![仅客户端](https://img.shields.io/badge/%E4%BB%85%E5%AE%A2%E6%88%B7%E7%AB%AF-455A64)
+![License](https://img.shields.io/badge/license-MIT-yellow)
+
+一个 Minecraft 1.16.1 的纯客户端 Fabric 模组：汇总所有存档的 SpeedRunIGT 成绩，在标题画面和游戏内 HUD 实时显示速通统计。
+
+SpeedRunIGT 会把每局结果记录在对应世界的 `speedrunigt/logs/igt_timer.log` 中。NoResetStats 会读取每个存档的最后一条成绩，因此新开世界或重置一局不会让其他存档的统计消失。
+
+![标题画面](docs/preview-title.png)
+
+![游戏内 HUD](docs/preview-hud.png)
+
+> 截图使用的是示例数据；存档数和成绩取决于你自己的世界。
+
+## 功能
+
+- 读取每个存档最新一条 SpeedRunIGT 结果，每 1.5 秒刷新一次。
+- 显示已通关数 / 存档总数、平均值、中位数、总体标准差、总体方差、最快（PB）和最慢。
+- 自动纳入新建世界、新通关结果，也会反映删除的世界。
+- 标题画面左上角统计面板；按 **F9** 切换精简 / 详细模式，详细模式会显示最快和最慢存档名。
+- 游戏内顶部居中的紧凑 HUD：`Avg`、`Mdn`、`SD`、`PB`。
+- 标题画面提供“导出速通数据”按钮，可导出 `summary.txt`、`saves.csv`、`data.json`。
+- 默认使用 IGT，可在配置中切换为 RTA。
+- 可选排除“通关前启用过作弊”的存档。
+- 纯客户端运行，离线、只读存档，不需要 Fabric API。
+
+## 环境要求
+
+- Minecraft **1.16.1**
+- [Fabric Loader](https://fabricmc.net/)（实测使用 0.18.1）
+- [SpeedRunIGT](https://modrinth.com/mod/speedrunigt)（提供每个存档的成绩记录）
+- Java 8 或更高版本
+
+不需要 Fabric API。
+
+## 安装
+
+1. 为 Minecraft 1.16.1 安装 Fabric Loader，并先启动一次游戏。
+2. 安装 SpeedRunIGT。
+3. 在本仓库的 **Releases** 页面下载最新 `NoResetStats-*.jar`，或者按下方说明从源码构建。
+4. 把 JAR 放进 `.minecraft/mods/`，启动游戏。
+5. 如果你之前装过旧的开发版本，请先删除旧的 `speedrunstats-*.jar`，确保只加载一个版本。
+
+## 游戏内显示
+
+顶部横条使用 Minecraft 原始 1:1 字号，尺寸固定，不做缩放：
+
+```text
+速通统计 (IGT)   通关 26 / 27
+Avg 35:38.860    Mdn 31:50.015
+SD 11:30.834     PB 22:09.630
+```
+
+- `Avg`：已完成成绩的平均值
+- `Mdn`：中位数
+- `SD`：总体标准差
+- `PB`：最快成绩（个人最佳）
+- “通关”后面的数字是已通关数 / 存档总数。
+- 默认显示 `IGT`；把 `use_rta` 设为 `true` 后，同一位置会显示 `RTA`。
+
+方差和最慢只在标题画面统计面板和导出文件中显示，游戏内 HUD 有意省略这两项。
+
+HUD 在游戏 HUD 之前绘制，所以 F3 调试文字和 Shift+F3 饼图会显示在它上层，仍可阅读。某列调试文字特别宽时可能会盖住横条边缘；调试信息始终优先显示，模组本身不依赖 F3。
+
+> **界面语言：** 标题画面面板和“导出速通数据”按钮目前使用中文标签；游戏内 HUD 的指标名使用上面的英文缩写。
+
+## 配置
+
+配置文件位置：`.minecraft/config/noresetstats.properties`。修改后需要重启游戏。
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `show_on_title` | `true` | 标题画面是否显示统计面板 |
+| `show_in_hud` | `true` | 游戏内是否显示顶部 HUD |
+| `detailed` | `false` | 标题画面是否显示最快 / 最慢存档名（也可按 F9 切换） |
+| `use_rta` | `false` | `false` 使用 IGT，`true` 使用 RTA |
+| `exclude_cheated_runs` | `false` | 是否排除通关前启用过作弊的存档 |
+| `poll_interval_ms` | `1500` | 扫描存档间隔（毫秒，500–60000） |
+| `title_x` / `title_y` | `4` / `4` | 标题画面统计面板位置（GUI 像素） |
+| `hud_x` / `hud_y` | `0` / `4` | HUD 横条相对顶部正中的水平偏移 / 顶部边距（GUI 像素） |
+| `background_alpha` | `160` | 面板背景不透明度（0–255） |
+
+按 F9 切换详细模式会立即生效并写回配置；其他设置修改后需要重启游戏。
+
+## 统计规则
+
+- 每个存档取最后一条 `Result > IGT: ...` / `RTA: ...`。
+- 没有成绩的存档会计入“存档总数”，但不计入已通关数。
+- 平均值、中位数、标准差和方差只使用已通关成绩。
+- 标准差和方差采用总体口径（除以 N）。
+- 已通关数为偶数时，中位数取中间两个数的平均值。
+- HUD 上的 `PB` 是最快成绩。
+- `use_rta=true` 时使用 RTA，否则使用 IGT。
+
+## 导出数据
+
+点击标题画面按钮“**导出速通数据**”。模组会在 `.minecraft/noresetstats-exports/` 下创建一个带时间戳的目录，包含：
+
+| 文件 | 内容 |
+| --- | --- |
+| `summary.txt` | 人类可读的汇总和统计 |
+| `saves.csv` | 每个存档一行（包括未通关存档）；UTF-8 带 BOM、CRLF，可直接用 Excel 打开 |
+| `data.json` | 与 CSV 相同的逐存档数据和汇总；UTF-8 无 BOM |
+
+旧版本留在 `speedrunstats-exports/` 中的导出目录不会被删除；新导出统一放在 `noresetstats-exports/`。
+
+## F3 调试界面
+
+HUD 在游戏 HUD 之前绘制，F3 调试文字和 Shift+F3 饼图在其后绘制，所以两者同时显示时调试信息仍然可读。坐标、目标方块信息和调试饼图可以保持开启。
+
+如果某一列 F3 文字特别宽，它可能会盖住 HUD 的一部分，而不是被 HUD 盖住。这是有意设计的：调试信息优先。
+
+## 从源码构建
+
+仓库附带 Windows PowerShell 构建脚本，使用 MultiMC 的 Fabric 1.16.1 实例中的 jar 作为编译依赖。模组以 Java 8 字节码编译，实测使用 Fabric Loader 0.18.1，不依赖 Fabric API。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1 `
+  -InstanceDir "C:\path\to\MultiMC\instances\YOUR_INSTANCE" `
+  -MultiMcDir "C:\path\to\MultiMC" `
+  -JdkHome "C:\Program Files\Java\jdk-21"
+```
+
+构建产物为 `dist\NoResetStats-1.0.0+1.16.1.jar`。实例必须是 Fabric 1.16.1 实例，并且 `build.ps1` 中列出的 MultiMC 库文件（Fabric Loader、Minecraft 客户端 jar 等）存在。脚本本身是 Windows 专用；模组本体可在 Fabric 支持的平台上运行。
+
+## 隐私与兼容性
+
+- 不访问网络、不收集遥测或账号数据。
+- 只读取本地 SpeedRunIGT 日志，写入配置、导出文件和正常的 Minecraft 数据。
+- 纯客户端，不修改世界生成或 SpeedRunIGT 计时器。
+- SpeedRunIGT 是独立模组；NoResetStats 只读取它生成的结果日志。
+- 与 Mojang、Microsoft、Fabric 或 SpeedRunIGT 没有隶属关系。
+
+## 许可证
+
+[MIT](LICENSE)
+
+感谢 SpeedRunIGT 提供成绩记录格式，以及 Fabric / Minecraft 提供的模组平台。

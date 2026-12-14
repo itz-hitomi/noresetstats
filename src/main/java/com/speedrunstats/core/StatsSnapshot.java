@@ -1,0 +1,55 @@
+package com.speedrunstats.core;
+
+import java.util.List;
+
+/**
+ * Immutable statistics for one completed scan. Rendering reads only this object.
+ */
+public final class StatsSnapshot {
+    public final int totalSaves;
+    public final int completedRuns;
+    public final double meanMillis;
+    public final double medianMillis;
+    public final double populationStdDevMillis;
+    public final double populationVarianceMillisSquared;
+    public final double sampleStdDevMillis;
+    public final double sampleVarianceMillisSquared;
+    public final long fastestMillis;
+    public final long slowestMillis;
+    public final String fastestSave;
+    public final String slowestSave;
+    public final boolean usingRta;
+    public final List<PanelRow> compactRows;
+    public final List<PanelRow> detailedRows;
+    public final List<HudRow> hudRows;
+    public final long generatedAtMillis;
+
+    StatsSnapshot(int totalSaves, int completedRuns, double meanMillis, double medianMillis,
+                  double populationStdDevMillis, double populationVarianceMillisSquared,
+                  double sampleStdDevMillis, double sampleVarianceMillisSquared,
+                  long fastestMillis, long slowestMillis, String fastestSave, String slowestSave,
+                  boolean usingRta, List<PanelRow> compactRows, List<PanelRow> detailedRows,
+                  List<HudRow> hudRows) {
+        this.totalSaves = totalSaves;
+        this.completedRuns = completedRuns;
+        this.meanMillis = meanMillis;
+        this.medianMillis = medianMillis;
+        this.populationStdDevMillis = populationStdDevMillis;
+        this.populationVarianceMillisSquared = populationVarianceMillisSquared;
+        this.sampleStdDevMillis = sampleStdDevMillis;
+        this.sampleVarianceMillisSquared = sampleVarianceMillisSquared;
+        this.fastestMillis = fastestMillis;
+        this.slowestMillis = slowestMillis;
+        this.fastestSave = fastestSave;
+        this.slowestSave = slowestSave;
+        this.usingRta = usingRta;
+        this.compactRows = compactRows;
+        this.detailedRows = detailedRows;
+        this.hudRows = hudRows;
+        this.generatedAtMillis = System.currentTimeMillis();
+    }
+
+    public String header() {
+        return "速通统计 (" + (this.usingRta ? "RTA" : "IGT") + ")";
+    }
+}
