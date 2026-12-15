@@ -1,0 +1,13 @@
+# Build output
+build/
+dist/
+
+# Local source archives
+*.zip
+
+# IDE and OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
