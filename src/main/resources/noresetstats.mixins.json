@@ -6,6 +6,7 @@
     "TitleScreenMixin",
     "InGameHudMixin",
     "BossBarHudAccessor",
+    "ClickableWidgetAccessor",
     "ScreenAddButtonInvoker"
   ],
   "injectors": {

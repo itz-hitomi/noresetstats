@@ -15,7 +15,6 @@ import net.minecraft.class_337;
 import net.minecraft.class_4587;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Draws the title-screen statistics panel and the compact, top-centre in-game strip.
@@ -52,7 +51,6 @@ public final class StatsOverlay extends class_332 {
     private static final int BOSS_BAR_HEIGHT = 5;
     private static final int BOSS_BAR_MARGIN = 4;
 
-    private static boolean f9WasDown;
     private static long lastErrorLogMillis;
 
     private StatsOverlay() {
@@ -95,19 +93,14 @@ public final class StatsOverlay extends class_332 {
         int screenHeight = client.method_22683().method_4502();
 
         if (titleScreen) {
-            updateToggleKey(client, config);
             int panelBottom = -1;
             if (config.showOnTitle) {
                 StatsSnapshot snapshot = manager.getSnapshot();
                 if (snapshot != null) {
                     String countLabel = snapshot.language.cleared();
-                    String countText = snapshot.completedRuns + " / " + snapshot.totalSaves;
-                    List<PanelRow> rows = config.detailed ? snapshot.detailedRows : snapshot.compactRows;
+                    String countText = snapshot.countText();
+                    List<PanelRow> rows = snapshot.detailedRows;
                     Layout layout = measure(font, snapshot.header(), countLabel, countText, rows);
-                    if (config.detailed && layout.width > screenWidth - 2 * Math.max(0, config.titleX)) {
-                        rows = snapshot.compactRows;
-                        layout = measure(font, snapshot.header(), countLabel, countText, rows);
-                    }
                     int x = clamp(config.titleX, 0, Math.max(0, screenWidth - layout.width));
                     int y = clamp(config.titleY, 0, Math.max(0, screenHeight - layout.height));
                     INSTANCE.drawPanel(matrices, font, snapshot.header(), countLabel, countText, rows,
@@ -126,16 +119,6 @@ public final class StatsOverlay extends class_332 {
 
         int visibleBossBars = visibleBossBarCount(client, screenHeight);
         INSTANCE.drawHudBanner(matrices, font, config, snapshot, screenWidth, screenHeight, visibleBossBars);
-    }
-
-    private static void updateToggleKey(class_310 client, ClientConfig config) {
-        long windowHandle = client.method_22683().method_4490();
-        boolean isDown = GLFW.glfwGetKey(windowHandle, GLFW.GLFW_KEY_F9) == GLFW.GLFW_PRESS;
-        if (isDown && !f9WasDown) {
-            config.detailed = !config.detailed;
-            config.save();
-        }
-        f9WasDown = isDown;
     }
 
     private static Layout measure(class_327 font, String header, String countLabel, String countText,
@@ -304,7 +287,7 @@ public final class StatsOverlay extends class_332 {
                                int visibleBossBars) {
         String header = snapshot.header();
         String countLabel = snapshot.language.cleared();
-        String countText = snapshot.completedRuns + " / " + snapshot.totalSaves;
+        String countText = snapshot.countText();
         List<HudRow> rows = snapshot.hudRows;
         HudLayout layout = measureHud(font, header, countLabel, countText, rows);
 
@@ -404,7 +387,14 @@ public final class StatsOverlay extends class_332 {
             int backgroundColor = ((config.backgroundAlpha & 0xFF) << 24) | BACKGROUND_RGB;
             method_25294(matrices, x, y, x + boxWidth, y + boxHeight, backgroundColor);
         }
-        int accentColor = feedback.success ? UiColors.FASTEST : UiColors.SLOWEST;
+        int accentColor;
+        if (feedback.state == SpeedrunStatsExporter.Feedback.State.SUCCESS) {
+            accentColor = UiColors.FASTEST;
+        } else if (feedback.state == SpeedrunStatsExporter.Feedback.State.WORKING) {
+            accentColor = UiColors.GOLD;
+        } else {
+            accentColor = UiColors.SLOWEST;
+        }
         method_25294(matrices, x, y, x + boxWidth, y + 1, 0xFF000000 | accentColor);
         method_25303(matrices, font, line1, x + PADDING, y + PADDING, accentColor);
         method_25303(matrices, font, line2, x + PADDING, y + PADDING + LINE_HEIGHT, UiColors.NAME);

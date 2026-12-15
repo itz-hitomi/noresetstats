@@ -1,0 +1,153 @@
+plugins {
+    id 'java'
+}
+
+group = 'com.speedrunstats'
+version = '1.0.3+1.16.1'
+
+def minecraftVersion = '1.16.1'
+def minecraftClientUrl = 'https://piston-data.mojang.com/v1/objects/c9abbe8ee4fa490751ca70635340b7cf00db83ff/client.jar'
+def minecraftClientSha1 = 'c9abbe8ee4fa490751ca70635340b7cf00db83ff'
+
+def minecraftDir = layout.buildDirectory.dir('minecraft')
+def officialClientJar = minecraftDir.map { it.file("client-${minecraftVersion}.jar") }
+def intermediaryJar = minecraftDir.map { it.file("client-${minecraftVersion}-intermediary.jar") }
+def mappingsTiny = layout.buildDirectory.file('minecraft/mappings.tiny')
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'Fabric'
+        url = 'https://maven.fabricmc.net/'
+    }
+    maven {
+        name = 'Mojang'
+        url = 'https://libraries.minecraft.net/'
+    }
+}
+
+configurations {
+    remapper
+    remapMappings
+}
+
+dependencies {
+    // Minecraft 1.16.1 libraries needed to compile against the remapped client jar.
+    compileOnly 'net.fabricmc:fabric-loader:0.18.1'
+    compileOnly 'net.fabricmc:sponge-mixin:0.16.5+mixin.0.8.7'
+    compileOnly 'org.lwjgl:lwjgl:3.2.2'
+    compileOnly 'org.lwjgl:lwjgl-glfw:3.2.2'
+    compileOnly 'org.apache.logging.log4j:log4j-api:2.16.0'
+    compileOnly 'com.google.code.gson:gson:2.8.0'
+    compileOnly 'com.google.guava:guava:21.0'
+    compileOnly 'com.mojang:brigadier:1.0.17'
+    compileOnly files(intermediaryJar)
+    compileOnly files('libs/speedrunapi-2.1+1.16.1.jar')
+
+    remapper 'net.fabricmc:tiny-remapper:0.8.7'
+    remapMappings 'net.fabricmc:intermediary:1.16.1:v2'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 8
+    options.compilerArgs += ['-proc:none', '-Xlint:-options']
+}
+
+tasks.register('downloadMinecraft') {
+    description = 'Downloads the official Minecraft 1.16.1 client jar.'
+    outputs.file(officialClientJar)
+    doLast {
+        def target = officialClientJar.get().asFile
+        target.parentFile.mkdirs()
+        def connection = new URL(minecraftClientUrl).openConnection()
+        connection.connectTimeout = 30000
+        connection.readTimeout = 120000
+        connection.inputStream.withCloseable { input ->
+            target.withOutputStream { output -> output << input }
+        }
+        def digest = java.security.MessageDigest.getInstance('SHA-1')
+        target.withInputStream { input ->
+            byte[] buffer = new byte[8192]
+            int read
+            while ((read = input.read(buffer)) > 0) {
+                digest.update(buffer, 0, read)
+            }
+        }
+        def actual = new BigInteger(1, digest.digest()).toString(16).padLeft(40, '0')
+        if (actual != minecraftClientSha1) {
+            target.delete()
+            throw new GradleException("Minecraft client SHA-1 mismatch: ${actual}")
+        }
+    }
+}
+
+tasks.register('extractMappings') {
+    description = 'Extracts the intermediary mappings from the Fabric maven artifact.'
+    inputs.files(configurations.remapMappings)
+    outputs.file(mappingsTiny)
+    doLast {
+        def jarFile = configurations.remapMappings.singleFile
+        def target = mappingsTiny.get().asFile
+        target.parentFile.mkdirs()
+        def zip = new java.util.zip.ZipFile(jarFile)
+        try {
+            def entry = zip.getEntry('mappings/mappings.tiny')
+            if (entry == null) {
+                throw new GradleException('mappings/mappings.tiny not found in ' + jarFile)
+            }
+            zip.getInputStream(entry).withCloseable { input ->
+                target.withOutputStream { output -> output << input }
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}
+
+tasks.register('remapMinecraft', JavaExec) {
+    description = 'Remaps the official client jar to intermediary names.'
+    dependsOn tasks.named('downloadMinecraft'), tasks.named('extractMappings')
+    classpath = configurations.remapper
+    mainClass = 'net.fabricmc.tinyremapper.Main'
+    inputs.file(officialClientJar)
+    inputs.file(mappingsTiny)
+    outputs.file(intermediaryJar)
+    doFirst {
+        intermediaryJar.get().asFile.parentFile.mkdirs()
+        intermediaryJar.get().asFile.delete()
+    }
+    args officialClientJar.get().asFile.absolutePath,
+            intermediaryJar.get().asFile.absolutePath,
+            mappingsTiny.get().asFile.absolutePath,
+            'official', 'intermediary'
+}
+
+tasks.named('compileJava') {
+    dependsOn tasks.named('remapMinecraft')
+}
+
+tasks.named('jar') {
+    archiveBaseName = 'NoResetStats'
+    from('LICENSE') {
+        into ''
+    }
+}
+
+tasks.register('selfTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs the standalone core statistics self-test.'
+    dependsOn tasks.named('testClasses')
+    classpath = files(sourceSets.main.output.classesDirs, sourceSets.test.output.classesDirs)
+    mainClass = 'com.speedrunstats.core.StatsSelfTest'
+    jvmArgs '-Dfile.encoding=UTF-8'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('selfTest')
+}

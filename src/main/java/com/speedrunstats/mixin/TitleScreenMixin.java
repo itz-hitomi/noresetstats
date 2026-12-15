@@ -5,8 +5,10 @@ import com.speedrunstats.StatsOverlay;
 import com.speedrunstats.SpeedrunStatsClient;
 import com.speedrunstats.SpeedrunStatsExporter;
 import com.speedrunstats.core.Language;
+import java.util.List;
 import net.minecraft.class_2561;
 import net.minecraft.class_310;
+import net.minecraft.class_339;
 import net.minecraft.class_4185;
 import net.minecraft.class_442;
 import net.minecraft.class_4587;
@@ -34,6 +36,7 @@ public abstract class TitleScreenMixin {
         ClientConfig config = SpeedrunStatsClient.getConfig();
         Language language = config == null || config.language == null ? Language.ENGLISH : config.language;
         this.noresetstats$exportButton.method_25355(class_2561.method_30163(language.exportButton()));
+        this.noresetstats$exportButton.field_22763 = !SpeedrunStatsExporter.isExporting();
     }
 
     @Inject(method = "method_25394", at = @At("TAIL"))
@@ -51,8 +54,26 @@ public abstract class TitleScreenMixin {
         int screenWidth = client.method_22683().method_4486();
         int screenHeight = client.method_22683().method_4502();
         int x = screenWidth / 2 - 100;
-        // Vanilla places the Options/Quit row at height / 4 + 48 + 84, with 20 px height.
+        // Place the button below the lowest visible button already on the title screen, so
+        // buttons added by other mods are not covered. Fall back to the vanilla layout.
         int y = screenHeight / 4 + 48 + 108;
+        List<class_339> buttons = ((ScreenAddButtonInvoker) (Object) this).speedrunstats$getButtons();
+        if (buttons != null) {
+            int lowestBottom = Integer.MIN_VALUE;
+            for (class_339 button : buttons) {
+                if (button.field_22764) {
+                    int bottom = button.field_22761
+                            + ((ClickableWidgetAccessor) (Object) button).speedrunstats$getHeight();
+                    if (bottom > lowestBottom) {
+                        lowestBottom = bottom;
+                    }
+                }
+            }
+            if (lowestBottom != Integer.MIN_VALUE) {
+                y = lowestBottom + 8;
+            }
+        }
+        y = Math.min(y, Math.max(0, screenHeight - 20 - 4));
         ClientConfig config = SpeedrunStatsClient.getConfig();
         Language language = config == null || config.language == null ? Language.ENGLISH : config.language;
         class_4185 exportButton = new class_4185(x, y, 200, 20,

@@ -1,82 +1,167 @@
 package com.speedrunstats.core;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Reads completed runs from the instance's saves directory.
  *
- * <p>SpeedRunIGT writes a "Result &gt; IGT: ..., RTA: ..." line into
- * {@code <save>/speedrunigt/logs/igt_timer.log} when a run completes. This class deliberately
- * reads only plain-text files and never opens or modifies a world.</p>
+ * <p>SpeedRunIGT writes the completion event {@code rsg.credits <RTA> <IGT>} into
+ * {@code <save>/speedrunigt/events.log}, appends cheat events such as
+ * {@code common.enable_cheats <RTA> <IGT>} to the same file, and writes the formatted result into
+ * {@code <save>/speedrunigt/logs/igt_timer.log}. This class deliberately reads only plain-text
+ * files and never opens or modifies a world.</p>
+ *
+ * <p>A save counts as completed only when events.log contains {@code rsg.credits}. Cheats
+ * enabled before the first {@code rsg.credits} event taint the run; cheats enabled after that
+ * event (for example to inspect the world after finishing) do not. If several credits events
+ * exist, only the first one is considered.</p>
+ *
+ * <p>An instance used for polling keeps per-file caches (size, modification time, read offset
+ * and partially read line), so each poll only reads the bytes appended since the previous poll.
+ * A transient read error keeps the previous cached result. One unreadable save never prevents
+ * the other saves from being read.</p>
  */
 public final class SavesScanner {
-    private static final Pattern RESULT_PATTERN = Pattern.compile(
-            "^Result > IGT:\\s*([0-9]+(?::[0-9]+)*(?:\\.[0-9]+)?),\\s*RTA:\\s*([0-9]+(?::[0-9]+)*(?:\\.[0-9]+)?).*$");
-    private static final Pattern CHEATS_EVENT_PATTERN = Pattern.compile(
-            "^common\\.enable_cheats\\s+([0-9]+)\\s+([0-9]+).*$");
+    private static final Pattern RESULT_LINE_PATTERN = Pattern.compile("^Result\\s*>\\s*(.*)$");
+    private static final Pattern IGT_PATTERN = Pattern.compile(
+            "\\bIGT:\\s*([0-9]+(?::[0-9]+)*(?:\\.[0-9]+)?)");
+    private static final Pattern RTA_PATTERN = Pattern.compile(
+            "\\bRTA:\\s*([0-9]+(?::[0-9]+)*(?:\\.[0-9]+)?)");
+    private static final Pattern CREDITS_VALUES_PATTERN = Pattern.compile(
+            "^rsg\\.credits\\s+([0-9]+)\\s+([0-9]+).*$");
+    private static final int MAX_PENDING_CHARS = 8192;
 
-    private SavesScanner() {
-    }
+    private final Map<Path, SaveCache> caches = new HashMap<Path, SaveCache>();
 
     public static final class ScanResult {
         public final int totalSaves;
         public final List<RunRecord> runs;
         public final List<SaveEntry> saves;
+        /**
+         * {@code false} when the saves directory could not be listed completely. Callers that
+         * publish statistics should keep their previous snapshot in that case.
+         */
+        public final boolean complete;
 
-        ScanResult(int totalSaves, List<RunRecord> runs, List<SaveEntry> saves) {
+        ScanResult(int totalSaves, List<RunRecord> runs, List<SaveEntry> saves, boolean complete) {
             this.totalSaves = totalSaves;
             this.runs = runs;
             this.saves = saves;
+            this.complete = complete;
         }
     }
 
-    public static ScanResult scan(Path savesDirectory, boolean excludeCheatedRuns) {
+    /**
+     * One-shot scan without caching. Used by exports and tests.
+     */
+    public static ScanResult scan(Path savesDirectory) {
+        return new SavesScanner().scanCached(savesDirectory);
+    }
+
+    /**
+     * Scan using this instance's per-save cache. Intended for a single polling thread.
+     */
+    public ScanResult scanCached(Path savesDirectory) {
         List<RunRecord> runs = new ArrayList<RunRecord>();
         List<SaveEntry> saves = new ArrayList<SaveEntry>();
         if (savesDirectory == null || !Files.isDirectory(savesDirectory)) {
-            return new ScanResult(0, runs, saves);
+            this.caches.clear();
+            return new ScanResult(0, runs, saves, true);
         }
 
+        boolean complete = true;
+        Set<Path> seen = new HashSet<Path>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(savesDirectory)) {
-            for (Path save : stream) {
-                if (!Files.isDirectory(save)) {
-                    continue;
+            Iterator<Path> iterator = stream.iterator();
+            while (true) {
+                Path save;
+                try {
+                    if (!iterator.hasNext()) {
+                        break;
+                    }
+                    save = iterator.next();
+                } catch (DirectoryIteratorException exception) {
+                    complete = false;
+                    break;
                 }
-                String saveName = save.getFileName().toString();
-                if (saveName.startsWith(".")) {
-                    continue;
-                }
-                if (!looksLikeWorld(save)) {
-                    continue;
-                }
-                Path logFile = save.resolve("speedrunigt").resolve("logs").resolve("igt_timer.log");
-                RunTimes times = readLatestResult(logFile);
-                if (times == null) {
-                    saves.add(new SaveEntry(saveName, null));
-                    continue;
-                }
+                try {
+                    if (!Files.isDirectory(save)) {
+                        continue;
+                    }
+                    String saveName = save.getFileName().toString();
+                    if (saveName.startsWith(".")) {
+                        continue;
+                    }
+                    if (!looksLikeWorld(save)) {
+                        continue;
+                    }
+                    seen.add(save);
+                    SaveCache cache = this.caches.get(save);
+                    if (cache == null) {
+                        cache = new SaveCache();
+                        this.caches.put(save, cache);
+                    }
 
-                boolean cheated = wasCheatedBeforeCompletion(
-                        save.resolve("speedrunigt").resolve("events.log"), times);
-                RunRecord run = new RunRecord(saveName, times.igtMillis, times.rtaMillis, cheated);
-                saves.add(new SaveEntry(saveName, run));
-                if (excludeCheatedRuns && cheated) {
-                    continue;
+                    Path speedrunigt = save.resolve("speedrunigt");
+                    Path logFile = speedrunigt.resolve("logs").resolve("igt_timer.log");
+                    Path eventsFile = speedrunigt.resolve("events.log");
+                    try {
+                        updateLogCache(logFile, cache.log);
+                        updateEventsCache(eventsFile, cache.events);
+                    } catch (IOException | RuntimeException ignored) {
+                        // The timer may be appending to the log or the save may be resetting.
+                        // Keep the previous cached state; the next poll retries.
+                    }
+
+                    RunTimes times = null;
+                    if (cache.events.creditsSeen) {
+                        times = cache.log.firstResult;
+                        if (times == null && cache.events.creditsTimesValid) {
+                            times = new RunTimes(cache.events.creditsIgtMillis,
+                                    cache.events.creditsRtaMillis);
+                        }
+                    }
+                    if (times == null) {
+                        saves.add(new SaveEntry(saveName, null));
+                        continue;
+                    }
+
+                    boolean cheated = cache.events.cheatedBeforeCredits;
+                    RunRecord run = new RunRecord(saveName, times.igtMillis, times.rtaMillis, cheated);
+                    saves.add(new SaveEntry(saveName, run));
+                    runs.add(run);
+                } catch (RuntimeException ignored) {
+                    // A world directory can disappear or be unreadable while the player resets
+                    // it. Skip only that save and keep the runs read so far.
                 }
-                runs.add(run);
             }
         } catch (IOException | RuntimeException ignored) {
-            // A world directory can disappear while the player resets it. Keep the runs read so far.
+            complete = false;
+        }
+
+        if (complete) {
+            for (Iterator<Path> cacheIterator = this.caches.keySet().iterator(); cacheIterator.hasNext(); ) {
+                if (!seen.contains(cacheIterator.next())) {
+                    cacheIterator.remove();
+                }
+            }
         }
 
         Collections.sort(saves, new Comparator<SaveEntry>() {
@@ -91,7 +176,7 @@ public final class SavesScanner {
                 return first.getSaveName().compareToIgnoreCase(second.getSaveName());
             }
         });
-        return new ScanResult(saves.size(), runs, saves);
+        return new ScanResult(saves.size(), runs, saves, complete);
     }
 
     private static boolean looksLikeWorld(Path save) {
@@ -99,55 +184,174 @@ public final class SavesScanner {
                 || Files.isDirectory(save.resolve("speedrunigt"));
     }
 
-    private static RunTimes readLatestResult(Path logFile) {
+    private static void updateLogCache(Path logFile, LogCache cache) throws IOException {
         if (!Files.isRegularFile(logFile)) {
-            return null;
+            cache.clear();
+            return;
         }
-        RunTimes latest = null;
-        try {
-            for (String line : Files.readAllLines(logFile, StandardCharsets.UTF_8)) {
-                Matcher matcher = RESULT_PATTERN.matcher(line.trim());
-                if (matcher.matches()) {
-                    latest = new RunTimes(parseTimeMillis(matcher.group(1)), parseTimeMillis(matcher.group(2)));
-                }
-            }
-        } catch (IOException | RuntimeException ignored) {
-            // The timer may be appending to the log; the next poll retries.
-            return null;
+        long size = Files.size(logFile);
+        long modified = Files.getLastModifiedTime(logFile).toMillis();
+
+        LogCache next = cache.copy();
+        if (!next.initialized || size < next.offset
+                || (size == next.offset && modified != next.lastModified)) {
+            // The log was truncated or replaced; start reading it from the beginning.
+            next.clear();
+            next.initialized = true;
         }
-        return latest;
+        if (size > next.offset) {
+            byte[] appended = readFrom(logFile, next.offset, size - next.offset);
+            appendLogText(next, new String(appended, StandardCharsets.UTF_8));
+            next.offset = size;
+        }
+        next.lastModified = modified;
+        cache.copyFrom(next);
+    }
+
+    private static void updateEventsCache(Path eventsFile, EventsCache cache) throws IOException {
+        if (!Files.isRegularFile(eventsFile)) {
+            cache.clear();
+            return;
+        }
+        long size = Files.size(eventsFile);
+        long modified = Files.getLastModifiedTime(eventsFile).toMillis();
+
+        EventsCache next = cache.copy();
+        if (!next.initialized || size < next.offset
+                || (size == next.offset && modified != next.lastModified)) {
+            next.clear();
+            next.initialized = true;
+        }
+        if (size > next.offset) {
+            byte[] appended = readFrom(eventsFile, next.offset, size - next.offset);
+            appendEventsText(next, new String(appended, StandardCharsets.UTF_8));
+            next.offset = size;
+        }
+        next.lastModified = modified;
+        cache.copyFrom(next);
+    }
+
+    private static byte[] readFrom(Path file, long offset, long length) throws IOException {
+        if (length <= 0L) {
+            return new byte[0];
+        }
+        if (length > Integer.MAX_VALUE - 8) {
+            throw new IOException("Log file is too large to read: " + file);
+        }
+        byte[] bytes = new byte[(int) length];
+        try (RandomAccessFile randomAccessFile = new RandomAccessFile(file.toFile(), "r")) {
+            randomAccessFile.seek(offset);
+            randomAccessFile.readFully(bytes);
+        }
+        return bytes;
     }
 
     /**
-     * A save can have cheats enabled after the dragon dies (for example while exploring the
-     * post-game). Only an enable_cheats event that happened before the recorded completion
-     * taints the run. Event lines store RTA first and IGT second.
+     * Handles complete lines only. A trailing partial line is kept for the next poll so a
+     * half-flushed result line is never parsed as a finished result. Only the first completed
+     * result is kept, matching the "first rsg.credits" completion rule.
      */
-    private static boolean wasCheatedBeforeCompletion(Path eventsFile, RunTimes times) {
-        if (!Files.isRegularFile(eventsFile)) {
-            return false;
-        }
-        try {
-            for (String line : Files.readAllLines(eventsFile, StandardCharsets.UTF_8)) {
-                String trimmed = line.trim();
-                if (!trimmed.startsWith("common.enable_cheats")) {
-                    continue;
-                }
-                Matcher matcher = CHEATS_EVENT_PATTERN.matcher(trimmed);
-                if (!matcher.matches()) {
-                    // Unknown legacy format: be conservative.
-                    return true;
-                }
-                long eventRta = Long.parseLong(matcher.group(1));
-                long eventIgt = Long.parseLong(matcher.group(2));
-                if (eventRta < times.rtaMillis || eventIgt < times.igtMillis) {
-                    return true;
+    private static void appendLogText(LogCache cache, String text) {
+        String combined = cache.pending + text;
+        int start = 0;
+        int newline;
+        while ((newline = combined.indexOf('\n', start)) >= 0) {
+            String line = combined.substring(start, newline);
+            if (line.endsWith("\r")) {
+                line = line.substring(0, line.length() - 1);
+            }
+            if (cache.firstResult == null) {
+                RunTimes parsed = parseResultLine(line.trim());
+                if (parsed != null) {
+                    cache.firstResult = parsed;
                 }
             }
-        } catch (IOException | RuntimeException ignored) {
-            return false;
+            start = newline + 1;
         }
-        return false;
+        String remaining = combined.substring(start);
+        if (remaining.length() > MAX_PENDING_CHARS) {
+            remaining = remaining.substring(remaining.length() - MAX_PENDING_CHARS);
+        }
+        cache.pending = remaining;
+    }
+
+    private static void appendEventsText(EventsCache cache, String text) {
+        String combined = cache.pending + text;
+        int start = 0;
+        int newline;
+        while ((newline = combined.indexOf('\n', start)) >= 0) {
+            String line = combined.substring(start, newline);
+            if (line.endsWith("\r")) {
+                line = line.substring(0, line.length() - 1);
+            }
+            parseEventLine(line.trim(), cache);
+            start = newline + 1;
+        }
+        String remaining = combined.substring(start);
+        if (remaining.length() > MAX_PENDING_CHARS) {
+            remaining = remaining.substring(remaining.length() - MAX_PENDING_CHARS);
+        }
+        cache.pending = remaining;
+    }
+
+    private static void parseEventLine(String trimmed, EventsCache cache) {
+        if (isEvent(trimmed, "common.enable_cheats")) {
+            if (!cache.creditsSeen) {
+                cache.cheatedBeforeCredits = true;
+            }
+            return;
+        }
+        if (isEvent(trimmed, "rsg.credits") && !cache.creditsSeen) {
+            cache.creditsSeen = true;
+            Matcher matcher = CREDITS_VALUES_PATTERN.matcher(trimmed);
+            if (matcher.matches()) {
+                try {
+                    long rta = Long.parseLong(matcher.group(1));
+                    long igt = Long.parseLong(matcher.group(2));
+                    if (rta > 0L && igt > 0L) {
+                        cache.creditsRtaMillis = rta;
+                        cache.creditsIgtMillis = igt;
+                        cache.creditsTimesValid = true;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // Fall back to the Result line when the event values are unusable.
+                }
+            }
+        }
+    }
+
+    private static boolean isEvent(String line, String eventName) {
+        return line.equals(eventName) || line.startsWith(eventName + " ");
+    }
+
+    /**
+     * Parses a Result line such as
+     * {@code Result > IGT: 31:57.779, RTA: 33:38.810, ...}. The RTA value is optional and is
+     * treated as IGT when missing. Non-positive or unparseable times are ignored.
+     */
+    private static RunTimes parseResultLine(String line) {
+        Matcher resultMatcher = RESULT_LINE_PATTERN.matcher(line);
+        if (!resultMatcher.matches()) {
+            return null;
+        }
+        String payload = resultMatcher.group(1);
+        Matcher igtMatcher = IGT_PATTERN.matcher(payload);
+        Matcher rtaMatcher = RTA_PATTERN.matcher(payload);
+        String igtText = igtMatcher.find() ? igtMatcher.group(1) : null;
+        String rtaText = rtaMatcher.find() ? rtaMatcher.group(1) : null;
+        if (igtText == null && rtaText == null) {
+            return null;
+        }
+        try {
+            long igtMillis = parseTimeMillis(igtText != null ? igtText : rtaText);
+            long rtaMillis = parseTimeMillis(rtaText != null ? rtaText : igtText);
+            if (igtMillis <= 0L || rtaMillis <= 0L) {
+                return null;
+            }
+            return new RunTimes(igtMillis, rtaMillis);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     static long parseTimeMillis(String formatted) {
@@ -185,6 +389,95 @@ public final class SavesScanner {
         RunTimes(long igtMillis, long rtaMillis) {
             this.igtMillis = igtMillis;
             this.rtaMillis = rtaMillis;
+        }
+    }
+
+    private static final class SaveCache {
+        final LogCache log = new LogCache();
+        final EventsCache events = new EventsCache();
+    }
+
+    private static final class LogCache {
+        boolean initialized;
+        long offset;
+        long lastModified;
+        String pending = "";
+        RunTimes firstResult;
+
+        LogCache copy() {
+            LogCache copy = new LogCache();
+            copy.initialized = this.initialized;
+            copy.offset = this.offset;
+            copy.lastModified = this.lastModified;
+            copy.pending = this.pending;
+            copy.firstResult = this.firstResult;
+            return copy;
+        }
+
+        void copyFrom(LogCache other) {
+            this.initialized = other.initialized;
+            this.offset = other.offset;
+            this.lastModified = other.lastModified;
+            this.pending = other.pending;
+            this.firstResult = other.firstResult;
+        }
+
+        void clear() {
+            this.initialized = false;
+            this.offset = 0L;
+            this.lastModified = 0L;
+            this.pending = "";
+            this.firstResult = null;
+        }
+    }
+
+    private static final class EventsCache {
+        boolean initialized;
+        long offset;
+        long lastModified;
+        String pending = "";
+        boolean creditsSeen;
+        boolean cheatedBeforeCredits;
+        boolean creditsTimesValid;
+        long creditsRtaMillis;
+        long creditsIgtMillis;
+
+        EventsCache copy() {
+            EventsCache copy = new EventsCache();
+            copy.initialized = this.initialized;
+            copy.offset = this.offset;
+            copy.lastModified = this.lastModified;
+            copy.pending = this.pending;
+            copy.creditsSeen = this.creditsSeen;
+            copy.cheatedBeforeCredits = this.cheatedBeforeCredits;
+            copy.creditsTimesValid = this.creditsTimesValid;
+            copy.creditsRtaMillis = this.creditsRtaMillis;
+            copy.creditsIgtMillis = this.creditsIgtMillis;
+            return copy;
+        }
+
+        void copyFrom(EventsCache other) {
+            this.initialized = other.initialized;
+            this.offset = other.offset;
+            this.lastModified = other.lastModified;
+            this.pending = other.pending;
+            this.creditsSeen = other.creditsSeen;
+            this.cheatedBeforeCredits = other.cheatedBeforeCredits;
+            this.creditsTimesValid = other.creditsTimesValid;
+            this.creditsRtaMillis = other.creditsRtaMillis;
+            this.creditsIgtMillis = other.creditsIgtMillis;
+        }
+
+        void clear() {
+            this.initialized = false;
+            this.offset = 0L;
+            this.lastModified = 0L;
+            this.pending = "";
+            this.creditsSeen = false;
+            this.cheatedBeforeCredits = false;
+            this.creditsTimesValid = false;
+            this.creditsRtaMillis = 0L;
+            this.creditsIgtMillis = 0L;
         }
     }
 }

@@ -16,11 +16,24 @@ public final class StatsCalculator {
     private StatsCalculator() {
     }
 
+    /**
+     * @param runs all completed runs; runs with cheats enabled before completion are always
+     *             left out of the statistics
+     */
     public static StatsSnapshot compute(List<RunRecord> runs, int totalSaves, boolean useRta,
                                         Language language) {
         Language textLanguage = language == null ? Language.ENGLISH : language;
         List<RunRecord> safeRuns = runs == null ? Collections.<RunRecord>emptyList() : runs;
-        int count = safeRuns.size();
+
+        List<RunRecord> included = new ArrayList<RunRecord>(safeRuns.size());
+        for (RunRecord run : safeRuns) {
+            if (run != null && !run.isCheated()) {
+                included.add(run);
+            }
+        }
+        int completedSaves = safeRuns.size();
+        int count = included.size();
+        int excludedRuns = completedSaves - count;
 
         double[] values = new double[count];
         long sum = 0L;
@@ -29,7 +42,7 @@ public final class StatsCalculator {
         String fastestSave = "";
         String slowestSave = "";
         for (int i = 0; i < count; i++) {
-            RunRecord run = safeRuns.get(i);
+            RunRecord run = included.get(i);
             long value = run.timeMillis(useRta);
             values[i] = value;
             sum += value;
@@ -96,14 +109,15 @@ public final class StatsCalculator {
 
         List<HudRow> hudRows = new ArrayList<HudRow>(2);
         hudRows.add(new HudRow(
-                new HudCell("Avg", meanText, UiColors.VALUE),
-                new HudCell("Mdn", medianText, UiColors.VALUE)));
+                new HudCell(textLanguage.average(), meanText, UiColors.VALUE),
+                new HudCell(textLanguage.median(), medianText, UiColors.VALUE)));
         hudRows.add(new HudRow(
-                new HudCell("SD", stdDevText, UiColors.VALUE),
-                new HudCell("PB", fastestText, count == 0 ? UiColors.DIM : UiColors.FASTEST)));
+                new HudCell(textLanguage.standardDeviation(), stdDevText, UiColors.VALUE),
+                new HudCell(textLanguage.fastest(), fastestText, count == 0 ? UiColors.DIM : UiColors.FASTEST)));
 
         return new StatsSnapshot(
-                totalSaves, count, mean, median, populationStdDev, populationVariance,
+                totalSaves, completedSaves, count, excludedRuns,
+                mean, median, populationStdDev, populationVariance,
                 sampleStdDev, sampleVariance, fastest, slowest, fastestSave, slowestSave, useRta,
                 textLanguage, Collections.unmodifiableList(compact),
                 Collections.unmodifiableList(detailed), Collections.unmodifiableList(hudRows));

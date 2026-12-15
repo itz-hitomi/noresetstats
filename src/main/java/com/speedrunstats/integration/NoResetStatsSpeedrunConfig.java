@@ -11,12 +11,19 @@ import me.contaria.speedrunapi.config.api.annotations.Config;
 
 /**
  * Optional SpeedRunAPI config screen entry. The properties file remains the source of truth;
- * this class exposes the language option in SpeedRunAPI's Mod Configs menu.
+ * this class exposes the display switches and the language option in SpeedRunAPI's Mod Configs
+ * menu.
  */
 @Config(init = Config.InitPoint.POSTLAUNCH)
 public final class NoResetStatsSpeedrunConfig implements SpeedrunConfig {
     @Config.Access(getter = "getLanguage", setter = "setLanguage")
     private Language language = Language.ENGLISH;
+
+    @Config.Access(getter = "isShowOnTitle", setter = "setShowOnTitle")
+    private boolean showOnTitle = true;
+
+    @Config.Access(getter = "isShowInHud", setter = "setShowInHud")
+    private boolean showInHud = true;
 
     @Override
     public String modID() {
@@ -42,6 +49,34 @@ public final class NoResetStatsSpeedrunConfig implements SpeedrunConfig {
         }
     }
 
+    public boolean isShowOnTitle() {
+        ClientConfig config = SpeedrunStatsClient.getConfig();
+        return config == null || config.showOnTitle;
+    }
+
+    public void setShowOnTitle(boolean showOnTitle) {
+        ClientConfig config = SpeedrunStatsClient.getConfig();
+        if (config == null || config.showOnTitle == showOnTitle) {
+            return;
+        }
+        config.showOnTitle = showOnTitle;
+        config.save();
+    }
+
+    public boolean isShowInHud() {
+        ClientConfig config = SpeedrunStatsClient.getConfig();
+        return config == null || config.showInHud;
+    }
+
+    public void setShowInHud(boolean showInHud) {
+        ClientConfig config = SpeedrunStatsClient.getConfig();
+        if (config == null || config.showInHud == showInHud) {
+            return;
+        }
+        config.showInHud = showInHud;
+        config.save();
+    }
+
     @Override
     public void onLoad(JsonObject jsonObject, SpeedrunConfigParsedMetadata metadata) {
         // Keep the properties file authoritative even if a stale SpeedRunAPI JSON file exists.
@@ -49,6 +84,8 @@ public final class NoResetStatsSpeedrunConfig implements SpeedrunConfig {
         if (config != null) {
             Language current = config.language == null ? Language.ENGLISH : config.language;
             jsonObject.addProperty("language", current.name());
+            jsonObject.addProperty("showOnTitle", config.showOnTitle);
+            jsonObject.addProperty("showInHud", config.showInHud);
         }
     }
 }

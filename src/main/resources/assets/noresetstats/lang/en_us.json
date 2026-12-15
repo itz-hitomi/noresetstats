@@ -2,5 +2,13 @@
   "speedrunapi.config.noresetstats.option.language": "Language",
   "speedrunapi.config.noresetstats.option.language.description": "Language used by NoResetStats.",
   "speedrunapi.config.noresetstats.option.language.value.ENGLISH": "English",
-  "speedrunapi.config.noresetstats.option.language.value.CHINESE": "简体中文"
+  "speedrunapi.config.noresetstats.option.language.value.CHINESE": "简体中文",
+  "speedrunapi.config.noresetstats.option.showOnTitle": "Show on title screen",
+  "speedrunapi.config.noresetstats.option.showOnTitle.description": "Show the statistics panel on the title screen.",
+  "speedrunapi.config.noresetstats.option.showOnTitle.value.true": "On",
+  "speedrunapi.config.noresetstats.option.showOnTitle.value.false": "Off",
+  "speedrunapi.config.noresetstats.option.showInHud": "Show in-game HUD",
+  "speedrunapi.config.noresetstats.option.showInHud.description": "Show the statistics strip while playing.",
+  "speedrunapi.config.noresetstats.option.showInHud.value.true": "On",
+  "speedrunapi.config.noresetstats.option.showInHud.value.false": "Off"
 }

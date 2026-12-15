@@ -5,8 +5,10 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -21,10 +23,8 @@ public final class ClientConfig {
 
     public volatile boolean showOnTitle = true;
     public volatile boolean showInHud = true;
-    public volatile boolean detailed = false;
     public volatile Language language = Language.ENGLISH;
     public volatile boolean useRta = false;
-    public volatile boolean excludeCheatedRuns = false;
     public volatile int pollIntervalMillis = 1500;
     public volatile int titleX = 4;
     public volatile int titleY = 4;
@@ -57,10 +57,8 @@ public final class ClientConfig {
 
         this.showOnTitle = readBoolean(properties, "show_on_title", this.showOnTitle);
         this.showInHud = readBoolean(properties, "show_in_hud", this.showInHud);
-        this.detailed = readBoolean(properties, "detailed", this.detailed);
         this.language = Language.fromConfig(properties.getProperty("language"));
         this.useRta = readBoolean(properties, "use_rta", this.useRta);
-        this.excludeCheatedRuns = readBoolean(properties, "exclude_cheated_runs", this.excludeCheatedRuns);
         this.pollIntervalMillis = clamp(readInt(properties, "poll_interval_ms", this.pollIntervalMillis), 500, 60000);
         this.titleX = Math.max(0, readInt(properties, "title_x", this.titleX));
         this.titleY = Math.max(0, readInt(properties, "title_y", this.titleY));
@@ -69,14 +67,12 @@ public final class ClientConfig {
         this.backgroundAlpha = clamp(readInt(properties, "background_alpha", this.backgroundAlpha), 0, 255);
     }
 
-    public void save() {
+    public synchronized void save() {
         Properties properties = new Properties();
         properties.setProperty("show_on_title", Boolean.toString(this.showOnTitle));
         properties.setProperty("show_in_hud", Boolean.toString(this.showInHud));
-        properties.setProperty("detailed", Boolean.toString(this.detailed));
         properties.setProperty("language", this.language.configValue());
         properties.setProperty("use_rta", Boolean.toString(this.useRta));
-        properties.setProperty("exclude_cheated_runs", Boolean.toString(this.excludeCheatedRuns));
         properties.setProperty("poll_interval_ms", Integer.toString(this.pollIntervalMillis));
         properties.setProperty("title_x", Integer.toString(this.titleX));
         properties.setProperty("title_y", Integer.toString(this.titleY));
@@ -84,16 +80,28 @@ public final class ClientConfig {
         properties.setProperty("hud_y", Integer.toString(this.hudY));
         properties.setProperty("background_alpha", Integer.toString(this.backgroundAlpha));
 
+        Path temp = this.file.resolveSibling(this.file.getFileName().toString() + ".tmp");
         try {
             Path parent = this.file.getParent();
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            try (BufferedWriter writer = Files.newBufferedWriter(this.file, StandardCharsets.UTF_8)) {
+            try (BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
                 properties.store(writer, "NoResetStats client settings. Restart the game after editing this file.");
+            }
+            try {
+                Files.move(temp, this.file, StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temp, this.file, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException | RuntimeException exception) {
             LOGGER.warn("Could not save {}", this.file, exception);
+            try {
+                Files.deleteIfExists(temp);
+            } catch (IOException ignored) {
+                // Best effort cleanup of the temporary config file.
+            }
         }
     }
 

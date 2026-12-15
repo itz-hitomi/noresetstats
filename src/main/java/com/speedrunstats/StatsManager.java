@@ -24,6 +24,7 @@ public final class StatsManager {
 
     private final Path savesDirectory;
     private final ClientConfig config;
+    private final SavesScanner scanner = new SavesScanner();
     private final AtomicReference<StatsSnapshot> snapshot;
     private String lastSignature;
     private ScheduledExecutorService executor;
@@ -85,12 +86,16 @@ public final class StatsManager {
 
     private void refresh() {
         boolean useRta = this.config.useRta;
-        boolean excludeCheated = this.config.excludeCheatedRuns;
         Language language = this.config.language;
-        SavesScanner.ScanResult scan = SavesScanner.scan(this.savesDirectory, excludeCheated);
+        SavesScanner.ScanResult scan = this.scanner.scanCached(this.savesDirectory);
+        if (!scan.complete) {
+            // The saves directory could not be listed completely. Keep the last good snapshot
+            // instead of publishing statistics that silently miss some saves.
+            return;
+        }
 
         StringBuilder signatureBuilder = new StringBuilder();
-        signatureBuilder.append(useRta).append('|').append(excludeCheated).append('|')
+        signatureBuilder.append(useRta).append('|')
                 .append(language.configValue()).append('|')
                 .append(scan.totalSaves).append('|');
         for (RunRecord run : scan.runs) {

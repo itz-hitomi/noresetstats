@@ -7,7 +7,12 @@ import java.util.List;
  */
 public final class StatsSnapshot {
     public final int totalSaves;
+    /** All saves that have a SpeedRunIGT result, regardless of the cheats filter. */
+    public final int completedSaves;
+    /** Completed runs included in the statistics after applying the cheats filter. */
     public final int completedRuns;
+    /** Completed runs left out by the cheats filter. */
+    public final int excludedRuns;
     public final double meanMillis;
     public final double medianMillis;
     public final double populationStdDevMillis;
@@ -25,7 +30,8 @@ public final class StatsSnapshot {
     public final List<HudRow> hudRows;
     public final long generatedAtMillis;
 
-    StatsSnapshot(int totalSaves, int completedRuns, double meanMillis, double medianMillis,
+    StatsSnapshot(int totalSaves, int completedSaves, int completedRuns, int excludedRuns,
+                  double meanMillis, double medianMillis,
                   double populationStdDevMillis, double populationVarianceMillisSquared,
                   double sampleStdDevMillis, double sampleVarianceMillisSquared,
                   long fastestMillis, long slowestMillis, String fastestSave, String slowestSave,
@@ -33,7 +39,9 @@ public final class StatsSnapshot {
                   List<PanelRow> detailedRows,
                   List<HudRow> hudRows) {
         this.totalSaves = totalSaves;
+        this.completedSaves = completedSaves;
         this.completedRuns = completedRuns;
+        this.excludedRuns = excludedRuns;
         this.meanMillis = meanMillis;
         this.medianMillis = medianMillis;
         this.populationStdDevMillis = populationStdDevMillis;
@@ -54,5 +62,13 @@ public final class StatsSnapshot {
 
     public String header() {
         return this.language.header(this.usingRta);
+    }
+
+    /**
+     * Text shown next to the "Completed" label: included completed runs out of the saves that
+     * are not excluded as cheated. Unfinished saves still count toward the total.
+     */
+    public String countText() {
+        return this.completedRuns + " / " + (this.totalSaves - this.excludedRuns);
     }
 }

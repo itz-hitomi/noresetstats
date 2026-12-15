@@ -75,6 +75,10 @@ public enum Language {
         return this == CHINESE ? "已导出速通数据（3 个文件）" : "Exported speedrun data (3 files)";
     }
 
+    public String exporting() {
+        return this == CHINESE ? "正在导出速通数据…" : "Exporting speedrun data...";
+    }
+
     public String exportFailed() {
         return this == CHINESE ? "导出失败" : "Export failed";
     }

@@ -4,13 +4,14 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Comparator;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * Writes a complete, timestamped export folder with:
@@ -51,10 +52,9 @@ public final class StatsExporter {
      * @param exportRoot directory in which a timestamped export folder is created
      * @param savesDirectory the instance saves directory
      * @param useRta whether the current statistics panel uses RTA instead of IGT
-     * @param excludeCheatedRuns whether runs cheated before completion are excluded from current stats
      */
     public static ExportResult export(Path exportRoot, Path savesDirectory, boolean useRta,
-                                      boolean excludeCheatedRuns, Language language) throws IOException {
+                                      Language language) throws IOException {
         Language textLanguage = language == null ? Language.ENGLISH : language;
         if (exportRoot == null) {
             throw new IOException("Export directory is not available");
@@ -65,22 +65,20 @@ public final class StatsExporter {
         String baseName = FOLDER_FORMAT.format(now);
         Path directory = exportRoot.resolve(baseName);
         int suffix = 2;
-        while (Files.exists(directory)) {
-            directory = exportRoot.resolve(baseName + "-" + suffix);
-            suffix++;
+        while (true) {
+            try {
+                Files.createDirectory(directory);
+                break;
+            } catch (FileAlreadyExistsException exception) {
+                directory = exportRoot.resolve(baseName + "-" + suffix);
+                suffix++;
+            }
         }
-        Files.createDirectories(directory);
 
         // Always scan every completed save. The "included" flag in the files shows which runs
         // match the current panel settings.
-        SavesScanner.ScanResult scan = SavesScanner.scan(savesDirectory, false);
-        List<RunRecord> includedRuns = new ArrayList<RunRecord>();
-        for (RunRecord run : scan.runs) {
-            if (!excludeCheatedRuns || !run.isCheated()) {
-                includedRuns.add(run);
-            }
-        }
-        StatsSnapshot stats = StatsCalculator.compute(includedRuns, scan.totalSaves, useRta, textLanguage);
+        SavesScanner.ScanResult scan = SavesScanner.scan(savesDirectory);
+        StatsSnapshot stats = StatsCalculator.compute(scan.runs, scan.totalSaves, useRta, textLanguage);
 
         String exportedAtText = EXPORT_TIME_FORMAT.format(now);
         String exportedAtIso = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(now);
@@ -88,14 +86,19 @@ public final class StatsExporter {
         Path csvFile = directory.resolve("saves.csv");
         Path jsonFile = directory.resolve("data.json");
 
-        writeText(summaryFile, buildSummary(stats, scan, exportRelativePath(exportRoot, directory),
-                exportedAtText, useRta, excludeCheatedRuns, textLanguage), true, true);
-        writeText(csvFile, buildCsv(scan, excludeCheatedRuns, textLanguage), true, true);
-        writeText(jsonFile, buildJson(stats, scan, includedRuns.size(), exportedAtIso, useRta,
-                excludeCheatedRuns), false, false);
+        try {
+            writeText(summaryFile, buildSummary(stats, exportRelativePath(exportRoot, directory),
+                    exportedAtText, useRta, textLanguage), true, true);
+            writeText(csvFile, buildCsv(scan, textLanguage), true, true);
+            writeText(jsonFile, buildJson(stats, scan, exportedAtIso, useRta), false, false);
+        } catch (IOException | RuntimeException exception) {
+            // Do not leave a half-written export folder behind.
+            deleteRecursively(directory);
+            throw exception;
+        }
 
         return new ExportResult(directory, summaryFile, csvFile, jsonFile, stats,
-                scan.runs.size(), includedRuns.size());
+                stats.completedSaves, stats.completedRuns);
     }
 
     private static String exportRelativePath(Path exportRoot, Path directory) {
@@ -106,10 +109,9 @@ public final class StatsExporter {
         return directory.getFileName().toString();
     }
 
-    private static String buildSummary(StatsSnapshot stats, SavesScanner.ScanResult scan, String relativePath,
-                                       String exportedAtText, boolean useRta, boolean excludeCheatedRuns,
-                                       Language language) {
-        int completed = scan.runs.size();
+    private static String buildSummary(StatsSnapshot stats, String relativePath,
+                                       String exportedAtText, boolean useRta, Language language) {
+        int completed = stats.completedSaves;
         int included = stats.completedRuns;
         StringBuilder text = new StringBuilder();
         text.append(language.summaryTitle()).append('\n');
@@ -117,7 +119,7 @@ public final class StatsExporter {
         text.append(language.exportDirectory()).append(": ").append(relativePath).append('\n');
         text.append(language.timeMode()).append(": ").append(useRta ? "RTA" : "IGT").append('\n');
         text.append(language.excludeCheatedRuns()).append(": ")
-                .append(excludeCheatedRuns ? language.yes() : language.no()).append('\n');
+                .append(language.yes()).append('\n');
         text.append(language.totalSaves()).append(": ").append(stats.totalSaves).append('\n');
         text.append(language.completedSaves()).append(": ").append(completed).append('\n');
         text.append(language.includedInStats()).append(": ").append(included).append('\n');
@@ -143,7 +145,7 @@ public final class StatsExporter {
         return text.toString();
     }
 
-    private static String buildCsv(SavesScanner.ScanResult scan, boolean excludeCheatedRuns, Language language) {
+    private static String buildCsv(SavesScanner.ScanResult scan, Language language) {
         StringBuilder csv = new StringBuilder();
         appendCsvRow(csv,
                 language.csvSave(), language.csvCompleted(), language.csvIgt(), language.csvIgtMillis(),
@@ -151,7 +153,7 @@ public final class StatsExporter {
                 language.csvIncluded());
         for (SaveEntry save : scan.saves) {
             RunRecord run = save.getRun();
-            boolean included = run != null && (!excludeCheatedRuns || !run.isCheated());
+            boolean included = run != null && !run.isCheated();
             if (run == null) {
                 appendCsvRow(csv, save.getSaveName(), language.no(), "", "", "", "", "", language.no());
             } else {
@@ -165,8 +167,8 @@ public final class StatsExporter {
         return csv.toString();
     }
 
-    private static String buildJson(StatsSnapshot stats, SavesScanner.ScanResult scan, int includedRuns,
-                                    String exportedAtIso, boolean useRta, boolean excludeCheatedRuns) {
+    private static String buildJson(StatsSnapshot stats, SavesScanner.ScanResult scan,
+                                    String exportedAtIso, boolean useRta) {
         boolean hasRuns = stats.completedRuns > 0;
         StringBuilder json = new StringBuilder();
         json.append("{\n");
@@ -176,12 +178,12 @@ public final class StatsExporter {
         json.append(",\n");
         json.append("  \"timeMode\": ").append(jsonString(useRta ? "RTA" : "IGT")).append(",\n");
         json.append("  \"settings\": {\n");
-        json.append("    \"excludeCheatedRuns\": ").append(excludeCheatedRuns).append("\n");
+        json.append("    \"excludeCheatedRuns\": true\n");
         json.append("  },\n");
         json.append("  \"summary\": {\n");
         json.append("    \"totalSaves\": ").append(stats.totalSaves).append(",\n");
-        json.append("    \"completedSaves\": ").append(scan.runs.size()).append(",\n");
-        json.append("    \"includedRuns\": ").append(includedRuns).append(",\n");
+        json.append("    \"completedSaves\": ").append(stats.completedSaves).append(",\n");
+        json.append("    \"includedRuns\": ").append(stats.completedRuns).append(",\n");
         json.append("    \"mean\": ").append(jsonStringOrNull(hasRuns ? DurationFormat.formatDuration(Math.round(stats.meanMillis)) : null)).append(",\n");
         json.append("    \"meanMs\": ").append(hasRuns ? formatNumber(stats.meanMillis) : "null").append(",\n");
         json.append("    \"median\": ").append(jsonStringOrNull(hasRuns ? DurationFormat.formatDuration(Math.round(stats.medianMillis)) : null)).append(",\n");
@@ -204,7 +206,7 @@ public final class StatsExporter {
         for (int i = 0; i < scan.saves.size(); i++) {
             SaveEntry save = scan.saves.get(i);
             RunRecord run = save.getRun();
-            boolean included = run != null && (!excludeCheatedRuns || !run.isCheated());
+            boolean included = run != null && !run.isCheated();
             json.append("    {\n");
             json.append("      \"save\": ").append(jsonString(save.getSaveName())).append(",\n");
             json.append("      \"completed\": ").append(run != null).append(",\n");
@@ -255,10 +257,20 @@ public final class StatsExporter {
     }
 
     private static String csvEscape(String value) {
-        if (value.indexOf(',') < 0 && value.indexOf('"') < 0 && value.indexOf('\n') < 0 && value.indexOf('\r') < 0) {
-            return value;
+        String safe = value;
+        if (safe.length() > 0) {
+            char first = safe.charAt(0);
+            // Spreadsheet applications treat these leading characters as formulas. Save names
+            // are user-controlled, so neutralize them before quoting the cell.
+            if (first == '=' || first == '+' || first == '-' || first == '@'
+                    || first == '\t' || first == '\r') {
+                safe = "'" + safe;
+            }
         }
-        return '"' + value.replace("\"", "\"\"") + '"';
+        if (safe.indexOf(',') < 0 && safe.indexOf('"') < 0 && safe.indexOf('\n') < 0 && safe.indexOf('\r') < 0) {
+            return safe;
+        }
+        return '"' + safe.replace("\"", "\"\"") + '"';
     }
 
     private static void appendJsonString(StringBuilder json, String value) {
@@ -321,6 +333,22 @@ public final class StatsExporter {
         String text = crlf ? content.replace("\n", "\r\n") : content;
         String fullText = withBom ? "\uFEFF" + text : text;
         Files.write(file, fullText.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void deleteRecursively(Path directory) {
+        if (directory == null || !Files.exists(directory)) {
+            return;
+        }
+        try (Stream<Path> stream = Files.walk(directory)) {
+            stream.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // Best effort cleanup of a failed export.
+                }
+            });
+        } catch (IOException ignored) {
+        }
     }
 
 }
