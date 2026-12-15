@@ -7,6 +7,8 @@
 ![Client-side](https://img.shields.io/badge/side-client--only-455A64)
 ![License](https://img.shields.io/badge/license-MIT-yellow)
 
+Warning: This mod was developed with AI assistance. This notice is for people who prefer to avoid AI-assisted projects.
+
 A client-side Fabric mod for Minecraft 1.16.1 that aggregates SpeedRunIGT results from every save and shows live speedrun statistics on the title screen and in a compact in-game HUD.
 
 SpeedRunIGT stores each result in that world's `speedrunigt/logs/igt_timer.log`. NoResetStats reads the latest result from every save, so starting a new world does not hide the statistics from your other runs.
