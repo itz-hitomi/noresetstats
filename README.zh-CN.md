@@ -7,6 +7,8 @@
 ![仅客户端](https://img.shields.io/badge/%E4%BB%85%E5%AE%A2%E6%88%B7%E7%AB%AF-455A64)
 ![License](https://img.shields.io/badge/license-MIT-yellow)
 
+警告：本模组是在 AI 协助下开发的。如果你希望避开 AI 辅助的项目，请注意。
+
 一个 Minecraft 1.16.1 的纯客户端 Fabric 模组：汇总所有存档的 SpeedRunIGT 成绩，在标题画面和游戏内 HUD 实时显示速通统计。
 
 SpeedRunIGT 会把每局结果记录在对应世界的 `speedrunigt/logs/igt_timer.log` 中。NoResetStats 会读取每个存档的最后一条成绩，因此新开世界或重置一局不会让其他存档的统计消失。
