@@ -130,6 +130,12 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 `
 
 构建产物为 `dist\NoResetStats-1.0.0+1.16.1.jar`。实例必须是 Fabric 1.16.1 实例，并且 `build.ps1` 中列出的 MultiMC 库文件（Fabric Loader、Minecraft 客户端 jar 等）存在。脚本本身是 Windows 专用；模组本体可在 Fabric 支持的平台上运行。
 
+运行内置核心自测（会自动创建一个 6 个世界组成的合成测试夹具，不需要真实存档）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\test.ps1
+```
+
 ## 隐私与兼容性
 
 - 不访问网络、不收集遥测或账号数据。

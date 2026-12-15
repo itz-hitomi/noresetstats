@@ -1,5 +1,4 @@
 param(
-    [string]$SavesDir = 'D:\mmc-develop-win32\MultiMC\instances\nore\.minecraft\saves',
     [string]$JdkHome = ''
 )
 
@@ -37,7 +36,7 @@ $sources += Get-ChildItem -Path (Join-Path $projectRoot 'src\test\java') -Recurs
 if ($LASTEXITCODE -ne 0) {
     throw "javac failed with exit code $LASTEXITCODE"
 }
-& $java "-Dfile.encoding=UTF-8" -cp $testClasses com.speedrunstats.core.StatsSelfTest $SavesDir
+& $java "-Dfile.encoding=UTF-8" -cp $testClasses com.speedrunstats.core.StatsSelfTest
 if ($LASTEXITCODE -ne 0) {
     throw "Self test failed with exit code $LASTEXITCODE"
 }

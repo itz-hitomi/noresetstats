@@ -1,10 +1,13 @@
 param(
-    [string]$InstanceDir = 'D:\mmc-develop-win32\MultiMC\instances\nore',
-    [string]$MultiMcDir = 'D:\mmc-develop-win32\MultiMC',
+    [string]$InstanceDir = '',
+    [string]$MultiMcDir = '',
     [string]$JdkHome = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($InstanceDir) -or [string]::IsNullOrWhiteSpace($MultiMcDir)) {
+    throw 'Please pass -InstanceDir "C:\path\to\MultiMC\instances\YOUR_INSTANCE" and -MultiMcDir "C:\path\to\MultiMC".'
+}
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $minecraftDir = Join-Path $InstanceDir '.minecraft'
 $librariesDir = Join-Path $MultiMcDir 'libraries'
