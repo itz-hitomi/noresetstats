@@ -1,5 +1,6 @@
 package com.speedrunstats;
 
+import com.speedrunstats.core.Language;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -21,6 +22,7 @@ public final class ClientConfig {
     public volatile boolean showOnTitle = true;
     public volatile boolean showInHud = true;
     public volatile boolean detailed = false;
+    public volatile Language language = Language.ENGLISH;
     public volatile boolean useRta = false;
     public volatile boolean excludeCheatedRuns = false;
     public volatile int pollIntervalMillis = 1500;
@@ -56,6 +58,7 @@ public final class ClientConfig {
         this.showOnTitle = readBoolean(properties, "show_on_title", this.showOnTitle);
         this.showInHud = readBoolean(properties, "show_in_hud", this.showInHud);
         this.detailed = readBoolean(properties, "detailed", this.detailed);
+        this.language = Language.fromConfig(properties.getProperty("language"));
         this.useRta = readBoolean(properties, "use_rta", this.useRta);
         this.excludeCheatedRuns = readBoolean(properties, "exclude_cheated_runs", this.excludeCheatedRuns);
         this.pollIntervalMillis = clamp(readInt(properties, "poll_interval_ms", this.pollIntervalMillis), 500, 60000);
@@ -71,6 +74,7 @@ public final class ClientConfig {
         properties.setProperty("show_on_title", Boolean.toString(this.showOnTitle));
         properties.setProperty("show_in_hud", Boolean.toString(this.showInHud));
         properties.setProperty("detailed", Boolean.toString(this.detailed));
+        properties.setProperty("language", this.language.configValue());
         properties.setProperty("use_rta", Boolean.toString(this.useRta));
         properties.setProperty("exclude_cheated_runs", Boolean.toString(this.excludeCheatedRuns));
         properties.setProperty("poll_interval_ms", Integer.toString(this.pollIntervalMillis));

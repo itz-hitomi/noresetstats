@@ -16,7 +16,9 @@ public final class StatsCalculator {
     private StatsCalculator() {
     }
 
-    public static StatsSnapshot compute(List<RunRecord> runs, int totalSaves, boolean useRta) {
+    public static StatsSnapshot compute(List<RunRecord> runs, int totalSaves, boolean useRta,
+                                        Language language) {
+        Language textLanguage = language == null ? Language.ENGLISH : language;
         List<RunRecord> safeRuns = runs == null ? Collections.<RunRecord>emptyList() : runs;
         int count = safeRuns.size();
 
@@ -73,24 +75,23 @@ public final class StatsCalculator {
         String fastestText = count == 0 ? "--:--.---" : DurationFormat.formatDuration(fastest);
         String slowestText = count == 0 ? "--:--.---" : DurationFormat.formatDuration(slowest);
 
-        List<PanelRow> compact = new ArrayList<PanelRow>(4);
-        compact.add(PanelRow.leftOnly("已通关", count + " / " + totalSaves, UiColors.COUNT));
+        List<PanelRow> compact = new ArrayList<PanelRow>(3);
         compact.add(new PanelRow(
-                "平均", meanText, UiColors.VALUE,
-                "中位", medianText, UiColors.VALUE));
+                textLanguage.average(), meanText, UiColors.VALUE,
+                textLanguage.median(), medianText, UiColors.VALUE));
         compact.add(new PanelRow(
-                "标准差", stdDevText, UiColors.VALUE,
-                "方差", varianceText, UiColors.VALUE));
+                textLanguage.standardDeviation(), stdDevText, UiColors.VALUE,
+                textLanguage.variance(), varianceText, UiColors.VALUE));
         compact.add(new PanelRow(
-                "最快", fastestText,
+                textLanguage.fastest(), fastestText,
                 count == 0 ? UiColors.DIM : UiColors.FASTEST,
-                "最慢", slowestText,
+                textLanguage.slowest(), slowestText,
                 count == 0 ? UiColors.DIM : UiColors.SLOWEST));
 
         List<PanelRow> detailed = new ArrayList<PanelRow>(compact);
         if (count > 0) {
-            detailed.add(PanelRow.leftOnly("最快存档", fastestSave, UiColors.NAME));
-            detailed.add(PanelRow.leftOnly("最慢存档", slowestSave, UiColors.NAME));
+            detailed.add(PanelRow.leftOnly(textLanguage.fastestSave(), fastestSave, UiColors.NAME));
+            detailed.add(PanelRow.leftOnly(textLanguage.slowestSave(), slowestSave, UiColors.NAME));
         }
 
         List<HudRow> hudRows = new ArrayList<HudRow>(2);
@@ -104,8 +105,8 @@ public final class StatsCalculator {
         return new StatsSnapshot(
                 totalSaves, count, mean, median, populationStdDev, populationVariance,
                 sampleStdDev, sampleVariance, fastest, slowest, fastestSave, slowestSave, useRta,
-                Collections.unmodifiableList(compact), Collections.unmodifiableList(detailed),
-                Collections.unmodifiableList(hudRows));
+                textLanguage, Collections.unmodifiableList(compact),
+                Collections.unmodifiableList(detailed), Collections.unmodifiableList(hudRows));
     }
 
     private static String formatStat(double millis, int count) {

@@ -1,6 +1,7 @@
 package com.speedrunstats;
 
 import com.speedrunstats.core.DurationFormat;
+import com.speedrunstats.core.Language;
 import com.speedrunstats.core.RunRecord;
 import com.speedrunstats.core.SavesScanner;
 import com.speedrunstats.core.StatsCalculator;
@@ -31,11 +32,31 @@ public final class StatsManager {
         this.savesDirectory = savesDirectory;
         this.config = config;
         this.snapshot = new AtomicReference<StatsSnapshot>(
-                StatsCalculator.compute(Collections.<RunRecord>emptyList(), 0, config.useRta));
+                StatsCalculator.compute(Collections.<RunRecord>emptyList(), 0, config.useRta,
+                        config.language));
     }
 
     public StatsSnapshot getSnapshot() {
         return this.snapshot.get();
+    }
+
+    public void requestRefresh() {
+        ScheduledExecutorService currentExecutor;
+        synchronized (this) {
+            currentExecutor = this.executor;
+        }
+        if (currentExecutor != null) {
+            currentExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        refresh();
+                    } catch (Throwable throwable) {
+                        LOGGER.error("Unexpected error while refreshing speedrun statistics", throwable);
+                    }
+                }
+            });
+        }
     }
 
     public synchronized void start() {
@@ -65,10 +86,12 @@ public final class StatsManager {
     private void refresh() {
         boolean useRta = this.config.useRta;
         boolean excludeCheated = this.config.excludeCheatedRuns;
+        Language language = this.config.language;
         SavesScanner.ScanResult scan = SavesScanner.scan(this.savesDirectory, excludeCheated);
 
         StringBuilder signatureBuilder = new StringBuilder();
         signatureBuilder.append(useRta).append('|').append(excludeCheated).append('|')
+                .append(language.configValue()).append('|')
                 .append(scan.totalSaves).append('|');
         for (RunRecord run : scan.runs) {
             signatureBuilder.append(run.getSaveName()).append('|')
@@ -81,7 +104,7 @@ public final class StatsManager {
             return;
         }
 
-        StatsSnapshot updated = StatsCalculator.compute(scan.runs, scan.totalSaves, useRta);
+        StatsSnapshot updated = StatsCalculator.compute(scan.runs, scan.totalSaves, useRta, language);
         this.lastSignature = signature;
         this.snapshot.set(updated);
         LOGGER.info(

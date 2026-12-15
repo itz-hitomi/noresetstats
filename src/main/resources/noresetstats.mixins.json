@@ -5,6 +5,7 @@
   "client": [
     "TitleScreenMixin",
     "InGameHudMixin",
+    "BossBarHudAccessor",
     "ScreenAddButtonInvoker"
   ],
   "injectors": {

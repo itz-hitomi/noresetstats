@@ -1,0 +1,6 @@
+{
+  "speedrunapi.config.noresetstats.option.language": "Language",
+  "speedrunapi.config.noresetstats.option.language.description": "Language used by NoResetStats.",
+  "speedrunapi.config.noresetstats.option.language.value.ENGLISH": "English",
+  "speedrunapi.config.noresetstats.option.language.value.CHINESE": "简体中文"
+}

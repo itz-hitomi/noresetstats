@@ -19,6 +19,7 @@ public final class StatsSnapshot {
     public final String fastestSave;
     public final String slowestSave;
     public final boolean usingRta;
+    public final Language language;
     public final List<PanelRow> compactRows;
     public final List<PanelRow> detailedRows;
     public final List<HudRow> hudRows;
@@ -28,7 +29,8 @@ public final class StatsSnapshot {
                   double populationStdDevMillis, double populationVarianceMillisSquared,
                   double sampleStdDevMillis, double sampleVarianceMillisSquared,
                   long fastestMillis, long slowestMillis, String fastestSave, String slowestSave,
-                  boolean usingRta, List<PanelRow> compactRows, List<PanelRow> detailedRows,
+                  boolean usingRta, Language language, List<PanelRow> compactRows,
+                  List<PanelRow> detailedRows,
                   List<HudRow> hudRows) {
         this.totalSaves = totalSaves;
         this.completedRuns = completedRuns;
@@ -43,6 +45,7 @@ public final class StatsSnapshot {
         this.fastestSave = fastestSave;
         this.slowestSave = slowestSave;
         this.usingRta = usingRta;
+        this.language = language == null ? Language.ENGLISH : language;
         this.compactRows = compactRows;
         this.detailedRows = detailedRows;
         this.hudRows = hudRows;
@@ -50,6 +53,6 @@ public final class StatsSnapshot {
     }
 
     public String header() {
-        return "速通统计 (" + (this.usingRta ? "RTA" : "IGT") + ")";
+        return this.language.header(this.usingRta);
     }
 }

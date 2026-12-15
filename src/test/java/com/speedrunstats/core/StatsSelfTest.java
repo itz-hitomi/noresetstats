@@ -34,7 +34,8 @@ public final class StatsSelfTest {
         try {
             createFixture(saves);
             SavesScanner.ScanResult scan = SavesScanner.scan(saves, false);
-            StatsSnapshot stats = StatsCalculator.compute(scan.runs, scan.totalSaves, false);
+            StatsSnapshot stats = StatsCalculator.compute(scan.runs, scan.totalSaves, false, Language.ENGLISH);
+            StatsSnapshot chineseStats = StatsCalculator.compute(scan.runs, scan.totalSaves, false, Language.CHINESE);
 
             check(scan.totalSaves == 6, "expected 6 save folders, got " + scan.totalSaves);
             check(scan.saves.size() == 6, "expected 6 save entries, got " + scan.saves.size());
@@ -73,18 +74,22 @@ public final class StatsSelfTest {
             check(!firstWorldCheated, "Test World 1 only enabled cheats after completion");
             check(secondWorldCheated, "Test World 2 enabled cheats before completion");
 
-            check(stats.compactRows.size() == 4, "compact rows");
-            check(stats.detailedRows.size() == 6, "detailed rows");
-            check("速通统计 (IGT)".equals(stats.header()), "header");
-            check("5 / 6".equals(stats.compactRows.get(0).leftValue), "completed count row");
-            check("20:00.000".equals(stats.compactRows.get(1).leftValue), "mean row");
-            check("20:00.000".equals(stats.compactRows.get(1).rightValue), "median row");
-            check("07:04.264".equals(stats.compactRows.get(2).leftValue), "stddev row");
-            check("180000.00 s²".equals(stats.compactRows.get(2).rightValue), "variance row");
-            check("10:00.000".equals(stats.compactRows.get(3).leftValue), "fastest row");
-            check("30:00.000".equals(stats.compactRows.get(3).rightValue), "slowest row");
-            check("Test World 1".equals(stats.detailedRows.get(4).leftValue), "fastest name row");
-            check("Test World 5".equals(stats.detailedRows.get(5).leftValue), "slowest name row");
+            check(stats.compactRows.size() == 3, "compact rows");
+            check(stats.detailedRows.size() == 5, "detailed rows");
+            check("Stats (IGT)".equals(stats.header()), "English header");
+            check("速通统计 (IGT)".equals(chineseStats.header()), "Chinese header");
+            check("Completed".equals(Language.ENGLISH.cleared()), "English completed label");
+            check("通关".equals(Language.CHINESE.cleared()), "Chinese completed label");
+            check("20:00.000".equals(stats.compactRows.get(0).leftValue), "mean row");
+            check("20:00.000".equals(stats.compactRows.get(0).rightValue), "median row");
+            check("07:04.264".equals(stats.compactRows.get(1).leftValue), "stddev row");
+            check("180000.00 s²".equals(stats.compactRows.get(1).rightValue), "variance row");
+            check("10:00.000".equals(stats.compactRows.get(2).leftValue), "fastest row");
+            check("30:00.000".equals(stats.compactRows.get(2).rightValue), "slowest row");
+            check("Test World 1".equals(stats.detailedRows.get(3).leftValue), "fastest name row");
+            check("Test World 5".equals(stats.detailedRows.get(4).leftValue), "slowest name row");
+            check("Fastest Save".equals(stats.detailedRows.get(3).leftLabel), "English fastest save label");
+            check("最快存档".equals(chineseStats.detailedRows.get(3).leftLabel), "Chinese fastest save label");
 
             check(stats.hudRows.size() == 2, "hud rows");
             check("Avg".equals(stats.hudRows.get(0).cells.get(0).label), "hud mean label");
@@ -101,14 +106,15 @@ public final class StatsSelfTest {
             SavesScanner.ScanResult filteredScan = SavesScanner.scan(saves, true);
             check(filteredScan.totalSaves == 6, "cheat-filtered total");
             check(filteredScan.runs.size() == 4, "expected 4 runs after excluding cheated saves, got " + filteredScan.runs.size());
-            StatsSnapshot filteredStats = StatsCalculator.compute(filteredScan.runs, filteredScan.totalSaves, false);
+            StatsSnapshot filteredStats = StatsCalculator.compute(filteredScan.runs, filteredScan.totalSaves, false,
+                    Language.ENGLISH);
             check(filteredStats.completedRuns == 4, "filtered completed runs");
             checkClose(filteredStats.meanMillis, 1_275_000.0D, 0.001D, "filtered mean");
 
-            StatsSnapshot empty = StatsCalculator.compute(Collections.<RunRecord>emptyList(), 3, false);
+            StatsSnapshot empty = StatsCalculator.compute(Collections.<RunRecord>emptyList(), 3, false,
+                    Language.ENGLISH);
             check(empty.completedRuns == 0, "empty count");
-            check(empty.compactRows.get(0).leftValue.equals("0 / 3"), "empty count row");
-            check(empty.compactRows.get(1).leftValue.equals("--:--.---"), "empty mean row");
+            check(empty.compactRows.get(0).leftValue.equals("--:--.---"), "empty mean row");
             check(SavesScanner.parseTimeMillis("1:08:40.069") == 4_120_069L, "parse long time");
             check(SavesScanner.parseTimeMillis("1:50.896") == 110_896L, "parse short time");
 
@@ -150,8 +156,10 @@ public final class StatsSelfTest {
         Path exportRoot = Files.createTempDirectory("noresetstats-export-test");
         Path filteredRoot = Files.createTempDirectory("noresetstats-export-filtered-test");
         Path rtaRoot = Files.createTempDirectory("noresetstats-export-rta-test");
+        Path chineseRoot = Files.createTempDirectory("noresetstats-export-chinese-test");
         try {
-            StatsExporter.ExportResult exported = StatsExporter.export(exportRoot, saves, false, false);
+            StatsExporter.ExportResult exported = StatsExporter.export(exportRoot, saves, false, false,
+                    Language.ENGLISH);
             check(exported.directory.startsWith(exportRoot), "export directory should be under the root");
             check(exported.completedSaves == 5, "export completed saves: " + exported.completedSaves);
             check(exported.includedRuns == 5, "export included runs: " + exported.includedRuns);
@@ -164,23 +172,24 @@ public final class StatsSelfTest {
 
             String summary = read(exported.summaryFile);
             check(summary.startsWith("\uFEFF"), "summary.txt should have UTF-8 BOM");
-            check(summary.contains("存档总数: 6"), "summary total saves");
-            check(summary.contains("已通关存档: 5"), "summary completed saves");
-            check(summary.contains("纳入当前统计: 5"), "summary included runs");
-            check(summary.contains("平均用时: 20:00.000"), "summary mean");
-            check(summary.contains("中位用时: 20:00.000"), "summary median");
-            check(summary.contains("标准差(总体): 07:04.264"), "summary stddev");
-            check(summary.contains("方差(总体): 180000.00 s²"), "summary variance");
-            check(summary.contains("最快单局: 10:00.000 (Test World 1)"), "summary fastest");
-            check(summary.contains("最慢单局: 30:00.000 (Test World 5)"), "summary slowest");
+            check(summary.contains("Total saves: 6"), "summary total saves");
+            check(summary.contains("Completed saves: 5"), "summary completed saves");
+            check(summary.contains("Included in current stats: 5"), "summary included runs");
+            check(summary.contains("Average time: 20:00.000"), "summary mean");
+            check(summary.contains("Median time: 20:00.000"), "summary median");
+            check(summary.contains("Standard deviation (population): 07:04.264"), "summary stddev");
+            check(summary.contains("Variance (population): 180000.00 s²"), "summary variance");
+            check(summary.contains("Fastest run: 10:00.000 (Test World 1)"), "summary fastest");
+            check(summary.contains("Slowest run: 30:00.000 (Test World 5)"), "summary slowest");
 
             String csv = read(exported.csvFile);
-            check(csv.startsWith("\uFEFF存档名,"), "csv should start with BOM and header");
+            check(csv.startsWith("\uFEFFSave,Completed,IGT,IGT (ms),RTA,RTA (ms),Cheated Before Completion,"
+                    + "Included in Current Stats\r\n"), "csv should start with BOM and English header");
             check(csv.contains("\r\n"), "csv should use CRLF");
-            check(csv.contains("Test World 6,否,,,,,,否\r\n"), "csv incomplete row");
-            check(csv.contains("Test World 2,是,15:00.000,900000,16:00.000,960000,是,是\r\n"),
+            check(csv.contains("Test World 6,No,,,,,,No\r\n"), "csv incomplete row");
+            check(csv.contains("Test World 2,Yes,15:00.000,900000,16:00.000,960000,Yes,Yes\r\n"),
                     "csv cheated row with default filter");
-            check(csv.contains("Test World 1,是,10:00.000,600000,11:00.000,660000,否,是\r\n"),
+            check(csv.contains("Test World 1,Yes,10:00.000,600000,11:00.000,660000,No,Yes\r\n"),
                     "csv post-completion cheats row");
 
             String json = read(exported.jsonFile);
@@ -194,33 +203,44 @@ public final class StatsSelfTest {
             check(json.trim().endsWith("}"), "json should be an object");
             check(!json.contains("NaN") && !json.contains("Infinity"), "json should not contain non-finite numbers");
 
-            StatsExporter.ExportResult filtered = StatsExporter.export(filteredRoot, saves, false, true);
+            StatsExporter.ExportResult filtered = StatsExporter.export(filteredRoot, saves, false, true,
+                    Language.ENGLISH);
             check(filtered.completedSaves == 5, "filtered completed saves");
             check(filtered.includedRuns == 4, "filtered included runs");
             String filteredSummary = read(filtered.summaryFile);
-            check(filteredSummary.contains("排除作弊局: 是"), "filtered summary setting");
-            check(filteredSummary.contains("已通关存档: 5"), "filtered summary completed");
-            check(filteredSummary.contains("纳入当前统计: 4"), "filtered summary included");
-            check(filteredSummary.contains("平均用时: 21:15.000"), "filtered summary mean");
+            check(filteredSummary.contains("Exclude cheated runs: Yes"), "filtered summary setting");
+            check(filteredSummary.contains("Completed saves: 5"), "filtered summary completed");
+            check(filteredSummary.contains("Included in current stats: 4"), "filtered summary included");
+            check(filteredSummary.contains("Average time: 21:15.000"), "filtered summary mean");
             String filteredCsv = read(filtered.csvFile);
-            check(filteredCsv.contains("Test World 2,是,15:00.000,900000,16:00.000,960000,是,否\r\n"),
+            check(filteredCsv.contains("Test World 2,Yes,15:00.000,900000,16:00.000,960000,Yes,No\r\n"),
                     "filtered csv should mark the cheated run as excluded");
             String filteredJson = read(filtered.jsonFile);
             check(filteredJson.contains("\"includedRuns\": 4"), "filtered json included runs");
             check(filteredJson.contains("\"excludeCheatedRuns\": true"), "filtered json setting");
             check(filteredJson.contains("\"completedSaves\": 5"), "filtered json completed saves");
 
-            StatsExporter.ExportResult rta = StatsExporter.export(rtaRoot, saves, true, false);
+            StatsExporter.ExportResult rta = StatsExporter.export(rtaRoot, saves, true, false, Language.ENGLISH);
             check(rta.completedSaves == 5, "RTA export completed saves");
             String rtaSummary = read(rta.summaryFile);
-            check(rtaSummary.contains("统计模式: RTA"), "RTA summary mode");
-            check(rtaSummary.contains("平均用时: 21:00.000"), "RTA summary mean");
+            check(rtaSummary.contains("Time mode: RTA"), "RTA summary mode");
+            check(rtaSummary.contains("Average time: 21:00.000"), "RTA summary mean");
             String rtaJson = read(rta.jsonFile);
             check(rtaJson.contains("\"timeMode\": \"RTA\""), "RTA json mode");
+
+            StatsExporter.ExportResult chinese = StatsExporter.export(chineseRoot, saves, false, false,
+                    Language.CHINESE);
+            String chineseSummary = read(chinese.summaryFile);
+            check(chineseSummary.contains("存档总数: 6"), "Chinese summary total saves");
+            check(chineseSummary.contains("平均用时: 20:00.000"), "Chinese summary mean");
+            String chineseCsv = read(chinese.csvFile);
+            check(chineseCsv.startsWith("\uFEFF存档名,"), "Chinese csv header");
+            check(chineseCsv.contains("Test World 6,否,,,,,,否\r\n"), "Chinese csv incomplete row");
         } finally {
             deleteRecursively(exportRoot);
             deleteRecursively(filteredRoot);
             deleteRecursively(rtaRoot);
+            deleteRecursively(chineseRoot);
         }
     }
 

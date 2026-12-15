@@ -17,6 +17,8 @@ SpeedRunIGT 会把每局结果记录在对应世界的 `speedrunigt/logs/igt_tim
 
 ![游戏内 HUD](docs/preview-hud.png)
 
+![HUD 自动下移到 Boss 血条下方](docs/preview-bossbar.png)
+
 > 截图使用的是示例数据；存档数和成绩取决于你自己的世界。
 
 ## 功能
@@ -24,8 +26,10 @@ SpeedRunIGT 会把每局结果记录在对应世界的 `speedrunigt/logs/igt_tim
 - 读取每个存档最新一条 SpeedRunIGT 结果，每 1.5 秒刷新一次。
 - 显示已通关数 / 存档总数、平均值、中位数、总体标准差、总体方差、最快（PB）和最慢。
 - 自动纳入新建世界、新通关结果，也会反映删除的世界。
+- 默认英文界面；可在 SpeedRunAPI 的 Mod Configs 菜单或通过 `language` 配置键切换为中文。
 - 标题画面左上角统计面板；按 **F9** 切换精简 / 详细模式，详细模式会显示最快和最慢存档名。
 - 游戏内顶部居中的紧凑 HUD：`Avg`、`Mdn`、`SD`、`PB`。
+- Boss 血条（包括末影龙血条）出现时，游戏内 HUD 会自动下移到血条下方。
 - 标题画面提供“导出速通数据”按钮，可导出 `summary.txt`、`saves.csv`、`data.json`。
 - 默认使用 IGT，可在配置中切换为 RTA。
 - 可选排除“通关前启用过作弊”的存档。
@@ -36,6 +40,7 @@ SpeedRunIGT 会把每局结果记录在对应世界的 `speedrunigt/logs/igt_tim
 - Minecraft **1.16.1**
 - [Fabric Loader](https://fabricmc.net/)（实测使用 0.18.1）
 - [SpeedRunIGT](https://modrinth.com/mod/speedrunigt)（提供每个存档的成绩记录）
+- 可选：[SpeedRunAPI](https://github.com/contariaa/SpeedrunAPI)（实测 2.1+1.16.1），用于在它的 Mod Configs 中切换语言
 - Java 8 或更高版本
 
 不需要 Fabric API。
@@ -44,32 +49,39 @@ SpeedRunIGT 会把每局结果记录在对应世界的 `speedrunigt/logs/igt_tim
 
 1. 为 Minecraft 1.16.1 安装 Fabric Loader，并先启动一次游戏。
 2. 安装 SpeedRunIGT。
-3. 在本仓库的 **Releases** 页面下载最新 `NoResetStats-*.jar`，或者按下方说明从源码构建。
-4. 把 JAR 放进 `.minecraft/mods/`，启动游戏。
-5. 如果你之前装过旧的开发版本，请先删除旧的 `speedrunstats-*.jar`，确保只加载一个版本。
+3. 可选：安装 SpeedRunAPI，以便在游戏内切换语言。
+4. 在本仓库的 **Releases** 页面下载最新 `NoResetStats-*.jar`，或者按下方说明从源码构建。
+5. 把 JAR 放进 `.minecraft/mods/`，启动游戏。
+6. 如果你之前装过旧的开发版本，请先删除旧的 `speedrunstats-*.jar`，确保只加载一个版本。
 
 ## 游戏内显示
 
 顶部横条使用 Minecraft 原始 1:1 字号，尺寸固定，不做缩放：
 
 ```text
-速通统计 (IGT)   通关 26 / 27
-Avg 35:38.860    Mdn 31:50.015
-SD 11:30.834     PB 22:09.630
+Stats (IGT)   Completed 30 / 30
+Avg 35:37.266          Mdn 31:50.015
+SD 11:30.420           PB 22:09.630
 ```
 
 - `Avg`：已完成成绩的平均值
 - `Mdn`：中位数
 - `SD`：总体标准差
 - `PB`：最快成绩（个人最佳）
-- “通关”后面的数字是已通关数 / 存档总数。
+- `Completed` 后面是已通关数 / 存档总数；中文模式下显示为“通关”。
 - 默认显示 `IGT`；把 `use_rta` 设为 `true` 后，同一位置会显示 `RTA`。
 
 方差和最慢只在标题画面统计面板和导出文件中显示，游戏内 HUD 有意省略这两项。
 
+英文标题画面面板使用 `Avg`、`Mdn`、`SD`、`Var`、`PB`、`Max`；中文模式保留原来的中文标签。
+
+标题画面面板和游戏内 HUD 都把通关数放在顶部栏右侧，并让每列数值右对齐，时间可以直接纵向比较。
+
 HUD 在游戏 HUD 之前绘制，所以 F3 调试文字和 Shift+F3 饼图会显示在它上层，仍可阅读。某列调试文字特别宽时可能会盖住横条边缘；调试信息始终优先显示，模组本身不依赖 F3。
 
-> **界面语言：** 标题画面面板和“导出速通数据”按钮目前使用中文标签；游戏内 HUD 的指标名使用上面的英文缩写。
+有一个或多个 Boss 血条显示在屏幕顶部居中时（例如末影龙血条），横条会自动放到这些血条下方；没有 Boss 血条时回到 `hud_y` 设置的位置。位置计算使用原版 Boss 血条布局，也适用于自定义 `/bossbar` 血条。
+
+> **界面语言：** 默认英文。标题画面面板、导出按钮、HUD 标题/通关数和导出汇总都会跟随所选语言。可通过 SpeedRunAPI 的 Mod Configs 菜单或配置中的 `language` 键切换为中文。
 
 ## 配置
 
@@ -80,6 +92,7 @@ HUD 在游戏 HUD 之前绘制，所以 F3 调试文字和 Shift+F3 饼图会显
 | `show_on_title` | `true` | 标题画面是否显示统计面板 |
 | `show_in_hud` | `true` | 游戏内是否显示顶部 HUD |
 | `detailed` | `false` | 标题画面是否显示最快 / 最慢存档名（也可按 F9 切换） |
+| `language` | `english` | 界面和导出语言：`english` 或 `chinese` |
 | `use_rta` | `false` | `false` 使用 IGT，`true` 使用 RTA |
 | `exclude_cheated_runs` | `false` | 是否排除通关前启用过作弊的存档 |
 | `poll_interval_ms` | `1500` | 扫描存档间隔（毫秒，500–60000） |
@@ -88,6 +101,21 @@ HUD 在游戏 HUD 之前绘制，所以 F3 调试文字和 Shift+F3 饼图会显
 | `background_alpha` | `160` | 面板背景不透明度（0–255） |
 
 按 F9 切换详细模式会立即生效并写回配置；其他设置修改后需要重启游戏。
+
+## 语言与 SpeedRunAPI
+
+新安装默认使用英文。安装 SpeedRunAPI 后，NoResetStats 会出现在 SpeedRunAPI 的 **Mod Configs** 菜单里：
+
+1. 在标题画面打开 **Options**。
+2. 点击右上角的书本图标（SpeedRunAPI 的 Mod Configs 按钮）。
+3. 打开 **NoResetStats**。
+4. 修改 **Language** 并关闭界面。
+
+所选语言会更新标题画面面板、导出按钮、游戏内 HUD 标题/通关数，以及导出汇总和 CSV 文本。JSON 字段名保持不变。语言选择保存在 `config/noresetstats.properties`，SpeedRunAPI 的 JSON 文件只是同步镜像。
+
+![SpeedRunAPI 中的 NoResetStats 语言选项](docs/preview-language.png)
+
+如果没有安装 SpeedRunAPI，请在 `config/noresetstats.properties` 中设置 `language=english` 或 `language=chinese`，然后重启游戏。其他模组设置仍在这个 properties 文件中。
 
 ## 统计规则
 
@@ -101,13 +129,15 @@ HUD 在游戏 HUD 之前绘制，所以 F3 调试文字和 Shift+F3 饼图会显
 
 ## 导出数据
 
-点击标题画面按钮“**导出速通数据**”。模组会在 `.minecraft/noresetstats-exports/` 下创建一个带时间戳的目录，包含：
+点击标题画面的 **Export Speedrun Data** 按钮（中文模式下为“**导出速通数据**”）。模组会在 `.minecraft/noresetstats-exports/` 下创建一个带时间戳的目录，包含：
 
 | 文件 | 内容 |
 | --- | --- |
 | `summary.txt` | 人类可读的汇总和统计 |
 | `saves.csv` | 每个存档一行（包括未通关存档）；UTF-8 带 BOM、CRLF，可直接用 Excel 打开 |
 | `data.json` | 与 CSV 相同的逐存档数据和汇总；UTF-8 无 BOM |
+
+`summary.txt` 的标题和 CSV 的表头、是/否值会跟随当前语言；`data.json` 的字段名保持英文。
 
 旧版本留在 `speedrunstats-exports/` 中的导出目录不会被删除；新导出统一放在 `noresetstats-exports/`。
 
@@ -119,7 +149,7 @@ HUD 在游戏 HUD 之前绘制，F3 调试文字和 Shift+F3 饼图在其后绘�
 
 ## 从源码构建
 
-仓库附带 Windows PowerShell 构建脚本，使用 MultiMC 的 Fabric 1.16.1 实例中的 jar 作为编译依赖。模组以 Java 8 字节码编译，实测使用 Fabric Loader 0.18.1，不依赖 Fabric API。
+仓库附带 Windows PowerShell 构建脚本，使用 MultiMC 的 Fabric 1.16.1 实例中的 jar 作为编译依赖。模组以 Java 8 字节码编译，实测使用 Fabric Loader 0.18.1，不依赖 Fabric API。可选的 SpeedRunAPI 配置界面使用实例 `mods` 目录中的 SpeedRunAPI jar 编译；`build.ps1` 会自动查找 `speedrunapi-*.jar`，也可以用 `-SpeedRunApiJar` 显式指定。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1 `
@@ -128,7 +158,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 `
   -JdkHome "C:\Program Files\Java\jdk-21"
 ```
 
-构建产物为 `dist\NoResetStats-1.0.0+1.16.1.jar`。实例必须是 Fabric 1.16.1 实例，并且 `build.ps1` 中列出的 MultiMC 库文件（Fabric Loader、Minecraft 客户端 jar 等）存在。脚本本身是 Windows 专用；模组本体可在 Fabric 支持的平台上运行。
+构建产物为 `dist\NoResetStats-1.0.1+1.16.1.jar`。实例必须是 Fabric 1.16.1 实例，并且 `build.ps1` 中列出的 MultiMC 库文件（Fabric Loader、Minecraft 客户端 jar 等）存在。脚本本身是 Windows 专用；模组本体可在 Fabric 支持的平台上运行。
 
 运行内置核心自测（会自动创建一个 6 个世界组成的合成测试夹具，不需要真实存档）：
 
@@ -142,10 +172,11 @@ powershell -ExecutionPolicy Bypass -File .\test.ps1
 - 只读取本地 SpeedRunIGT 日志，写入配置、导出文件和正常的 Minecraft 数据。
 - 纯客户端，不修改世界生成或 SpeedRunIGT 计时器。
 - SpeedRunIGT 是独立模组；NoResetStats 只读取它生成的结果日志。
-- 与 Mojang、Microsoft、Fabric 或 SpeedRunIGT 没有隶属关系。
+- SpeedRunAPI 是可选的；安装后，它的 Mod Configs 菜单会显示 NoResetStats 的语言选项。
+- 与 Mojang、Microsoft、Fabric、SpeedRunIGT 或 SpeedRunAPI 没有隶属关系。
 
 ## 许可证
 
 [MIT](LICENSE)
 
-感谢 SpeedRunIGT 提供成绩记录格式，以及 Fabric / Minecraft 提供的模组平台。
+感谢 SpeedRunIGT 提供成绩记录格式、SpeedRunAPI 提供配置界面 API，以及 Fabric / Minecraft 提供的模组平台。

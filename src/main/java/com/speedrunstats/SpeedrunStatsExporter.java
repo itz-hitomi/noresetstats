@@ -1,6 +1,7 @@
 package com.speedrunstats;
 
 import com.speedrunstats.core.StatsExporter;
+import com.speedrunstats.core.Language;
 import java.nio.file.Path;
 import net.fabricmc.loader.api.FabricLoader;
 import org.apache.logging.log4j.LogManager;
@@ -20,6 +21,7 @@ public final class SpeedrunStatsExporter {
 
     public static void exportFromTitleScreen() {
         long now = System.currentTimeMillis();
+        Language language = Language.ENGLISH;
         try {
             ClientConfig config = SpeedrunStatsClient.getConfig();
             if (config == null) {
@@ -30,10 +32,12 @@ public final class SpeedrunStatsExporter {
                     gameDirectory.resolve("noresetstats-exports"),
                     gameDirectory.resolve("saves"),
                     config.useRta,
-                    config.excludeCheatedRuns);
+                    config.excludeCheatedRuns,
+                    config.language);
+            language = config.language == null ? Language.ENGLISH : config.language;
             lastFeedback = new Feedback(
                     true,
-                    "已导出速通数据（3 个文件）",
+                    language.exportedSuccess(),
                     "noresetstats-exports/" + result.directory.getFileName() + "/",
                     now + FEEDBACK_VISIBLE_MILLIS);
             LOGGER.info("Exported speedrun data to {}", result.directory);
@@ -43,7 +47,7 @@ public final class SpeedrunStatsExporter {
                 detail = detail + ": " + exception.getMessage();
             }
             detail = detail.replace('\n', ' ').replace('\r', ' ');
-            lastFeedback = new Feedback(false, "导出失败", detail, now + FEEDBACK_VISIBLE_MILLIS);
+            lastFeedback = new Feedback(false, language.exportFailed(), detail, now + FEEDBACK_VISIBLE_MILLIS);
             LOGGER.error("Failed to export speedrun data", exception);
         }
     }

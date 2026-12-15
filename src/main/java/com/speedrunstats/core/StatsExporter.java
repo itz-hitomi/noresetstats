@@ -23,10 +23,6 @@ import java.util.Locale;
 public final class StatsExporter {
     private static final DateTimeFormatter FOLDER_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final DateTimeFormatter EXPORT_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX");
-    private static final String[] CSV_HEADER = {
-            "存档名", "是否通关", "IGT", "IGT(毫秒)", "RTA", "RTA(毫秒)", "通关前启用作弊", "计入当前统计"
-    };
-
     private StatsExporter() {
     }
 
@@ -58,7 +54,8 @@ public final class StatsExporter {
      * @param excludeCheatedRuns whether runs cheated before completion are excluded from current stats
      */
     public static ExportResult export(Path exportRoot, Path savesDirectory, boolean useRta,
-                                      boolean excludeCheatedRuns) throws IOException {
+                                      boolean excludeCheatedRuns, Language language) throws IOException {
+        Language textLanguage = language == null ? Language.ENGLISH : language;
         if (exportRoot == null) {
             throw new IOException("Export directory is not available");
         }
@@ -83,7 +80,7 @@ public final class StatsExporter {
                 includedRuns.add(run);
             }
         }
-        StatsSnapshot stats = StatsCalculator.compute(includedRuns, scan.totalSaves, useRta);
+        StatsSnapshot stats = StatsCalculator.compute(includedRuns, scan.totalSaves, useRta, textLanguage);
 
         String exportedAtText = EXPORT_TIME_FORMAT.format(now);
         String exportedAtIso = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(now);
@@ -92,8 +89,8 @@ public final class StatsExporter {
         Path jsonFile = directory.resolve("data.json");
 
         writeText(summaryFile, buildSummary(stats, scan, exportRelativePath(exportRoot, directory),
-                exportedAtText, useRta, excludeCheatedRuns), true, true);
-        writeText(csvFile, buildCsv(scan, excludeCheatedRuns), true, true);
+                exportedAtText, useRta, excludeCheatedRuns, textLanguage), true, true);
+        writeText(csvFile, buildCsv(scan, excludeCheatedRuns, textLanguage), true, true);
         writeText(jsonFile, buildJson(stats, scan, includedRuns.size(), exportedAtIso, useRta,
                 excludeCheatedRuns), false, false);
 
@@ -110,47 +107,59 @@ public final class StatsExporter {
     }
 
     private static String buildSummary(StatsSnapshot stats, SavesScanner.ScanResult scan, String relativePath,
-                                       String exportedAtText, boolean useRta, boolean excludeCheatedRuns) {
+                                       String exportedAtText, boolean useRta, boolean excludeCheatedRuns,
+                                       Language language) {
         int completed = scan.runs.size();
         int included = stats.completedRuns;
         StringBuilder text = new StringBuilder();
-        text.append("速通数据导出\n");
-        text.append("导出时间: ").append(exportedAtText).append('\n');
-        text.append("导出目录: ").append(relativePath).append('\n');
-        text.append("统计模式: ").append(useRta ? "RTA" : "IGT").append('\n');
-        text.append("排除作弊局: ").append(excludeCheatedRuns ? "是" : "否").append('\n');
-        text.append("存档总数: ").append(stats.totalSaves).append('\n');
-        text.append("已通关存档: ").append(completed).append('\n');
-        text.append("纳入当前统计: ").append(included).append('\n');
-        text.append("平均用时: ").append(timeOrDash(stats.meanMillis, included)).append('\n');
-        text.append("中位用时: ").append(timeOrDash(stats.medianMillis, included)).append('\n');
-        text.append("标准差(总体): ").append(timeOrDash(stats.populationStdDevMillis, included)).append('\n');
-        text.append("方差(总体): ").append(varianceOrDash(stats.populationVarianceMillisSquared, included)).append('\n');
-        text.append("样本标准差: ").append(timeOrDash(stats.sampleStdDevMillis, included)).append('\n');
-        text.append("样本方差: ").append(varianceOrDash(stats.sampleVarianceMillisSquared, included)).append('\n');
-        text.append("最快单局: ").append(fastestSlowestOrDash(stats.fastestMillis, stats.fastestSave, included)).append('\n');
-        text.append("最慢单局: ").append(fastestSlowestOrDash(stats.slowestMillis, stats.slowestSave, included)).append('\n');
+        text.append(language.summaryTitle()).append('\n');
+        text.append(language.exportedAt()).append(": ").append(exportedAtText).append('\n');
+        text.append(language.exportDirectory()).append(": ").append(relativePath).append('\n');
+        text.append(language.timeMode()).append(": ").append(useRta ? "RTA" : "IGT").append('\n');
+        text.append(language.excludeCheatedRuns()).append(": ")
+                .append(excludeCheatedRuns ? language.yes() : language.no()).append('\n');
+        text.append(language.totalSaves()).append(": ").append(stats.totalSaves).append('\n');
+        text.append(language.completedSaves()).append(": ").append(completed).append('\n');
+        text.append(language.includedInStats()).append(": ").append(included).append('\n');
+        text.append(language.averageTime()).append(": ").append(timeOrDash(stats.meanMillis, included)).append('\n');
+        text.append(language.medianTime()).append(": ").append(timeOrDash(stats.medianMillis, included)).append('\n');
+        text.append(language.standardDeviationPopulation()).append(": ")
+                .append(timeOrDash(stats.populationStdDevMillis, included)).append('\n');
+        text.append(language.variancePopulation()).append(": ")
+                .append(varianceOrDash(stats.populationVarianceMillisSquared, included)).append('\n');
+        text.append(language.standardDeviationSample()).append(": ")
+                .append(timeOrDash(stats.sampleStdDevMillis, included)).append('\n');
+        text.append(language.varianceSample()).append(": ")
+                .append(varianceOrDash(stats.sampleVarianceMillisSquared, included)).append('\n');
+        text.append(language.fastestRun()).append(": ")
+                .append(fastestSlowestOrDash(stats.fastestMillis, stats.fastestSave, included)).append('\n');
+        text.append(language.slowestRun()).append(": ")
+                .append(fastestSlowestOrDash(stats.slowestMillis, stats.slowestSave, included)).append('\n');
         text.append('\n');
-        text.append("详细数据:\n");
-        text.append("- summary.txt  本说明\n");
-        text.append("- saves.csv    所有存档逐行数据（UTF-8 BOM，可直接用 Excel 打开）\n");
-        text.append("- data.json    汇总与逐局数据（UTF-8 JSON）\n");
+        text.append(language.detailedData()).append(":\n");
+        text.append("- summary.txt  ").append(language.summaryFileNote()).append('\n');
+        text.append("- saves.csv    ").append(language.csvFileNote()).append('\n');
+        text.append("- data.json    ").append(language.jsonFileNote()).append('\n');
         return text.toString();
     }
 
-    private static String buildCsv(SavesScanner.ScanResult scan, boolean excludeCheatedRuns) {
+    private static String buildCsv(SavesScanner.ScanResult scan, boolean excludeCheatedRuns, Language language) {
         StringBuilder csv = new StringBuilder();
-        appendCsvRow(csv, CSV_HEADER);
+        appendCsvRow(csv,
+                language.csvSave(), language.csvCompleted(), language.csvIgt(), language.csvIgtMillis(),
+                language.csvRta(), language.csvRtaMillis(), language.csvCheatedBeforeCompletion(),
+                language.csvIncluded());
         for (SaveEntry save : scan.saves) {
             RunRecord run = save.getRun();
             boolean included = run != null && (!excludeCheatedRuns || !run.isCheated());
             if (run == null) {
-                appendCsvRow(csv, save.getSaveName(), "否", "", "", "", "", "", "否");
+                appendCsvRow(csv, save.getSaveName(), language.no(), "", "", "", "", "", language.no());
             } else {
-                appendCsvRow(csv, save.getSaveName(), "是",
+                appendCsvRow(csv, save.getSaveName(), language.yes(),
                         DurationFormat.formatDuration(run.getIgtMillis()), Long.toString(run.getIgtMillis()),
                         DurationFormat.formatDuration(run.getRtaMillis()), Long.toString(run.getRtaMillis()),
-                        run.isCheated() ? "是" : "否", included ? "是" : "否");
+                        run.isCheated() ? language.yes() : language.no(),
+                        included ? language.yes() : language.no());
             }
         }
         return csv.toString();

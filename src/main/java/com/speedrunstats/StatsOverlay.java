@@ -5,10 +5,13 @@ import com.speedrunstats.core.HudRow;
 import com.speedrunstats.core.PanelRow;
 import com.speedrunstats.core.StatsSnapshot;
 import com.speedrunstats.core.UiColors;
+import com.speedrunstats.mixin.BossBarHudAccessor;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.class_310;
 import net.minecraft.class_327;
 import net.minecraft.class_332;
+import net.minecraft.class_337;
 import net.minecraft.class_4587;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -30,6 +33,7 @@ public final class StatsOverlay extends class_332 {
     private static final int LINE_HEIGHT = 10;
     private static final int CELL_GAP = 4;
     private static final int COLUMN_GAP = 10;
+    private static final int HEADER_GAP = 8;
     private static final int SEPARATOR_OFFSET = PADDING + 11;
     private static final int ROWS_OFFSET = PADDING + 14;
 
@@ -43,6 +47,10 @@ public final class StatsOverlay extends class_332 {
 
     private static final int BACKGROUND_RGB = 0x0A0A0A;
     private static final int FEEDBACK_LINE_COUNT = 2;
+    private static final int BOSS_BAR_TOP = 12;
+    private static final int BOSS_BAR_STEP = 19;
+    private static final int BOSS_BAR_HEIGHT = 5;
+    private static final int BOSS_BAR_MARGIN = 4;
 
     private static boolean f9WasDown;
     private static long lastErrorLogMillis;
@@ -92,16 +100,18 @@ public final class StatsOverlay extends class_332 {
             if (config.showOnTitle) {
                 StatsSnapshot snapshot = manager.getSnapshot();
                 if (snapshot != null) {
+                    String countLabel = snapshot.language.cleared();
+                    String countText = snapshot.completedRuns + " / " + snapshot.totalSaves;
                     List<PanelRow> rows = config.detailed ? snapshot.detailedRows : snapshot.compactRows;
-                    Layout layout = measure(font, snapshot.header(), rows);
+                    Layout layout = measure(font, snapshot.header(), countLabel, countText, rows);
                     if (config.detailed && layout.width > screenWidth - 2 * Math.max(0, config.titleX)) {
                         rows = snapshot.compactRows;
-                        layout = measure(font, snapshot.header(), rows);
+                        layout = measure(font, snapshot.header(), countLabel, countText, rows);
                     }
                     int x = clamp(config.titleX, 0, Math.max(0, screenWidth - layout.width));
                     int y = clamp(config.titleY, 0, Math.max(0, screenHeight - layout.height));
-                    INSTANCE.drawPanel(matrices, font, snapshot.header(), rows, layout, x, y,
-                            config.backgroundAlpha);
+                    INSTANCE.drawPanel(matrices, font, snapshot.header(), countLabel, countText, rows,
+                            layout, x, y, config.backgroundAlpha);
                     panelBottom = y + layout.height;
                 }
             }
@@ -114,7 +124,8 @@ public final class StatsOverlay extends class_332 {
             return;
         }
 
-        INSTANCE.drawHudBanner(matrices, font, config, snapshot, screenWidth, screenHeight);
+        int visibleBossBars = visibleBossBarCount(client, screenHeight);
+        INSTANCE.drawHudBanner(matrices, font, config, snapshot, screenWidth, screenHeight, visibleBossBars);
     }
 
     private static void updateToggleKey(class_310 client, ClientConfig config) {
@@ -127,31 +138,62 @@ public final class StatsOverlay extends class_332 {
         f9WasDown = isDown;
     }
 
-    private static Layout measure(class_327 font, String header, List<PanelRow> rows) {
+    private static Layout measure(class_327 font, String header, String countLabel, String countText,
+                                  List<PanelRow> rows) {
         int labelLeftWidth = 0;
         int valueLeftWidth = 0;
         int labelRightWidth = 0;
         int valueRightWidth = 0;
+        int infoLabelWidth = 0;
+        int infoValueWidth = 0;
         boolean hasRightColumn = false;
+        boolean hasInfoRow = false;
         for (PanelRow row : rows) {
-            labelLeftWidth = Math.max(labelLeftWidth, font.method_1727(row.leftLabel));
-            valueLeftWidth = Math.max(valueLeftWidth, font.method_1727(row.leftValue));
             if (row.rightLabel.length() > 0) {
                 hasRightColumn = true;
+                labelLeftWidth = Math.max(labelLeftWidth, font.method_1727(row.leftLabel));
+                valueLeftWidth = Math.max(valueLeftWidth, font.method_1727(row.leftValue));
                 labelRightWidth = Math.max(labelRightWidth, font.method_1727(row.rightLabel));
                 valueRightWidth = Math.max(valueRightWidth, font.method_1727(row.rightValue));
+            } else {
+                hasInfoRow = true;
+                infoLabelWidth = Math.max(infoLabelWidth, font.method_1727(row.leftLabel));
+                infoValueWidth = Math.max(infoValueWidth, font.method_1727(row.leftValue));
             }
         }
-        int leftWidth = labelLeftWidth + CELL_GAP + valueLeftWidth;
-        int rightWidth = labelRightWidth + CELL_GAP + valueRightWidth;
-        int contentWidth = leftWidth + (hasRightColumn ? COLUMN_GAP + rightWidth : 0);
-        int headerWidth = font.method_1727(header);
+
+        int leftCellWidth = labelLeftWidth + CELL_GAP + valueLeftWidth;
+        int rightCellWidth = labelRightWidth + CELL_GAP + valueRightWidth;
+        int metricWidth = leftCellWidth + (hasRightColumn ? COLUMN_GAP + rightCellWidth : 0);
+        int infoRowWidth = hasInfoRow ? infoLabelWidth + CELL_GAP + infoValueWidth : 0;
+
+        int titleWidth = font.method_1727(header);
+        int countLabelWidth = font.method_1727(countLabel);
+        int countValueWidth = font.method_1727(countText);
+        int headerWidth = titleWidth + HEADER_GAP + countLabelWidth + CELL_GAP + countValueWidth;
+
+        // The header (title on the left, completed count on the right) and the metric table share
+        // one content width. Extra space goes between the two metric columns so labels and values
+        // stay close together while both columns and the header line end at the same right edge.
+        int targetWidth = Math.max(metricWidth, headerWidth);
+        int extra = targetWidth - metricWidth;
+        int columnGap = COLUMN_GAP;
+        if (hasRightColumn) {
+            columnGap += extra;
+        } else {
+            leftCellWidth += extra;
+        }
+        int contentWidth = Math.max(Math.max(headerWidth, targetWidth), infoRowWidth);
+
         Layout layout = new Layout();
-        layout.width = Math.max(contentWidth, headerWidth) + PADDING * 2;
+        layout.width = contentWidth + PADDING * 2;
         layout.height = ROWS_OFFSET + rows.size() * LINE_HEIGHT + PADDING - 1;
-        layout.labelLeftWidth = labelLeftWidth;
-        layout.labelRightWidth = labelRightWidth;
-        layout.leftWidth = leftWidth;
+        layout.leftCellWidth = leftCellWidth;
+        layout.rightCellWidth = rightCellWidth;
+        layout.columnGap = columnGap;
+        layout.infoLabelWidth = infoLabelWidth;
+        layout.countLabelWidth = countLabelWidth;
+        layout.countValueWidth = countValueWidth;
         layout.hasRightColumn = hasRightColumn;
         return layout;
     }
@@ -184,23 +226,37 @@ public final class StatsOverlay extends class_332 {
 
         int titleWidth = font.method_1727(header);
         int countLabelWidth = font.method_1727(countLabel);
+        int countValueWidth = font.method_1727(countText);
         int headerWidth = titleWidth + HUD_HEADER_GAP + countLabelWidth + HUD_CELL_GAP
-                + font.method_1727(countText);
+                + countValueWidth;
+        int contentWidth = Math.max(tableWidth, headerWidth);
+        int extra = contentWidth - tableWidth;
 
         HudLayout layout = new HudLayout();
-        layout.width = Math.max(tableWidth, headerWidth) + HUD_PADDING * 2;
+        layout.width = contentWidth + HUD_PADDING * 2;
         layout.height = HUD_ROWS_OFFSET + rows.size() * HUD_LINE_HEIGHT + HUD_PADDING - 1;
         layout.columns = columns;
-        layout.labelWidths = labelWidths;
-        layout.valueWidths = valueWidths;
         layout.columnWidths = columnWidths;
-        layout.titleWidth = titleWidth;
         layout.countLabelWidth = countLabelWidth;
+        layout.countValueWidth = countValueWidth;
+        int gapCount = Math.max(0, columns - 1);
+        int[] columnGaps = new int[gapCount];
+        if (gapCount > 0) {
+            int baseExtra = extra / gapCount;
+            int remainder = extra % gapCount;
+            for (int i = 0; i < gapCount; i++) {
+                columnGaps[i] = HUD_COLUMN_GAP + baseExtra + (i < remainder ? 1 : 0);
+            }
+        } else if (columns > 0) {
+            columnWidths[0] += extra;
+        }
+        layout.columnGaps = columnGaps;
         return layout;
     }
 
-    private void drawPanel(class_4587 matrices, class_327 font, String header, List<PanelRow> rows,
-                           Layout layout, int x, int y, int backgroundAlpha) {
+    private void drawPanel(class_4587 matrices, class_327 font, String header, String countLabel,
+                           String countText, List<PanelRow> rows, Layout layout, int x, int y,
+                           int backgroundAlpha) {
         if (backgroundAlpha > 0) {
             int backgroundColor = ((backgroundAlpha & 0xFF) << 24) | BACKGROUND_RGB;
             method_25294(matrices, x, y, x + layout.width, y + layout.height, backgroundColor);
@@ -210,31 +266,44 @@ public final class StatsOverlay extends class_332 {
                 y + SEPARATOR_OFFSET + 1, 0x55AAAAAA);
 
         method_25303(matrices, font, header, x + PADDING, y + PADDING, UiColors.GOLD);
+        int countValueX = x + layout.width - PADDING - layout.countValueWidth;
+        int countLabelX = countValueX - CELL_GAP - layout.countLabelWidth;
+        method_25303(matrices, font, countLabel, countLabelX, y + PADDING, UiColors.LABEL);
+        method_25303(matrices, font, countText, countValueX, y + PADDING, UiColors.COUNT);
 
-        int leftLabelX = x + PADDING;
-        int leftValueX = leftLabelX + layout.labelLeftWidth + CELL_GAP;
-        int rightColumnX = leftLabelX + layout.leftWidth + COLUMN_GAP;
-        int rightLabelX = rightColumnX;
-        int rightValueX = rightLabelX + layout.labelRightWidth + CELL_GAP;
+        int leftCellX = x + PADDING;
+        int rightCellX = leftCellX + layout.leftCellWidth + layout.columnGap;
+        int infoValueX = leftCellX + layout.infoLabelWidth + CELL_GAP;
 
         int rowY = y + ROWS_OFFSET;
         for (PanelRow row : rows) {
-            if (row.leftLabel.length() > 0) {
-                method_25303(matrices, font, row.leftLabel, leftLabelX, rowY, UiColors.LABEL);
-            }
-            method_25303(matrices, font, row.leftValue, leftValueX, rowY, row.leftColor);
-            if (layout.hasRightColumn && row.rightLabel.length() > 0) {
-                method_25303(matrices, font, row.rightLabel, rightLabelX, rowY, UiColors.LABEL);
-                method_25303(matrices, font, row.rightValue, rightValueX, rowY, row.rightColor);
+            if (row.rightLabel.length() > 0) {
+                if (row.leftLabel.length() > 0) {
+                    method_25303(matrices, font, row.leftLabel, leftCellX, rowY, UiColors.LABEL);
+                }
+                int leftValueX = leftCellX + layout.leftCellWidth - font.method_1727(row.leftValue);
+                method_25303(matrices, font, row.leftValue, leftValueX, rowY, row.leftColor);
+                if (layout.hasRightColumn) {
+                    method_25303(matrices, font, row.rightLabel, rightCellX, rowY, UiColors.LABEL);
+                    int rightValueX = rightCellX + layout.rightCellWidth
+                            - font.method_1727(row.rightValue);
+                    method_25303(matrices, font, row.rightValue, rightValueX, rowY, row.rightColor);
+                }
+            } else {
+                if (row.leftLabel.length() > 0) {
+                    method_25303(matrices, font, row.leftLabel, leftCellX, rowY, UiColors.LABEL);
+                }
+                method_25303(matrices, font, row.leftValue, infoValueX, rowY, row.leftColor);
             }
             rowY += LINE_HEIGHT;
         }
     }
 
     private void drawHudBanner(class_4587 matrices, class_327 font, ClientConfig config,
-                               StatsSnapshot snapshot, int screenWidth, int screenHeight) {
+                               StatsSnapshot snapshot, int screenWidth, int screenHeight,
+                               int visibleBossBars) {
         String header = snapshot.header();
-        String countLabel = "通关";
+        String countLabel = snapshot.language.cleared();
         String countText = snapshot.completedRuns + " / " + snapshot.totalSaves;
         List<HudRow> rows = snapshot.hudRows;
         HudLayout layout = measureHud(font, header, countLabel, countText, rows);
@@ -245,6 +314,10 @@ public final class StatsOverlay extends class_332 {
         int x = (screenWidth - drawWidth) / 2 + config.hudX;
         x = clamp(x, 0, Math.max(0, screenWidth - drawWidth));
         int y = Math.max(0, config.hudY);
+        if (visibleBossBars > 0) {
+            int lastBarBottom = BOSS_BAR_TOP + BOSS_BAR_STEP * (visibleBossBars - 1) + BOSS_BAR_HEIGHT;
+            y = Math.max(y, lastBarBottom + BOSS_BAR_MARGIN);
+        }
         if (y + drawHeight > screenHeight) {
             y = Math.max(0, screenHeight - drawHeight);
         }
@@ -254,6 +327,24 @@ public final class StatsOverlay extends class_332 {
         INSTANCE.drawHudPanel(matrices, font, header, countLabel, countText, rows, layout,
                 config.backgroundAlpha);
         matrices.method_22909();
+    }
+
+    private static int visibleBossBarCount(class_310 client, int screenHeight) {
+        try {
+            class_337 bossBarHud = client.field_1705.method_1740();
+            if (bossBarHud == null) {
+                return 0;
+            }
+            Map<?, ?> bossBars = ((BossBarHudAccessor) (Object) bossBarHud).noresetstats$getBossBars();
+            if (bossBars == null || bossBars.isEmpty()) {
+                return 0;
+            }
+            // BossBarHud stops rendering once the next bar would pass one third of the screen.
+            int maxVisible = Math.max(1, (int) Math.ceil((screenHeight / 3.0D - BOSS_BAR_TOP) / BOSS_BAR_STEP));
+            return Math.min(bossBars.size(), maxVisible);
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
     }
 
     private void drawHudPanel(class_4587 matrices, class_327 font, String header, String countLabel,
@@ -266,9 +357,9 @@ public final class StatsOverlay extends class_332 {
         method_25294(matrices, 0, 0, layout.width, 1, 0xFFFFD700);
 
         method_25303(matrices, font, header, HUD_PADDING, HUD_PADDING, UiColors.GOLD);
-        int countLabelX = HUD_PADDING + layout.titleWidth + HUD_HEADER_GAP;
+        int countValueX = layout.width - HUD_PADDING - layout.countValueWidth;
+        int countLabelX = countValueX - HUD_CELL_GAP - layout.countLabelWidth;
         method_25303(matrices, font, countLabel, countLabelX, HUD_PADDING, UiColors.LABEL);
-        int countValueX = countLabelX + layout.countLabelWidth + HUD_CELL_GAP;
         method_25303(matrices, font, countText, countValueX, HUD_PADDING, UiColors.COUNT);
 
         int rowY = HUD_ROWS_OFFSET;
@@ -280,12 +371,12 @@ public final class StatsOverlay extends class_332 {
                     if (cell.label.length() > 0) {
                         method_25303(matrices, font, cell.label, cellX, rowY, UiColors.LABEL);
                     }
-                    int valueX = cellX + layout.labelWidths[i] + HUD_CELL_GAP;
+                    int valueX = cellX + layout.columnWidths[i] - font.method_1727(cell.value);
                     method_25303(matrices, font, cell.value, valueX, rowY, cell.valueColor);
                 }
                 cellX += layout.columnWidths[i];
                 if (i + 1 < layout.columns) {
-                    cellX += HUD_COLUMN_GAP;
+                    cellX += layout.columnGaps[i];
                 }
             }
             rowY += HUD_LINE_HEIGHT;
@@ -347,9 +438,12 @@ public final class StatsOverlay extends class_332 {
     private static final class Layout {
         int width;
         int height;
-        int labelLeftWidth;
-        int labelRightWidth;
-        int leftWidth;
+        int leftCellWidth;
+        int rightCellWidth;
+        int columnGap;
+        int infoLabelWidth;
+        int countLabelWidth;
+        int countValueWidth;
         boolean hasRightColumn;
     }
 
@@ -357,10 +451,9 @@ public final class StatsOverlay extends class_332 {
         int width;
         int height;
         int columns;
-        int[] labelWidths;
-        int[] valueWidths;
         int[] columnWidths;
-        int titleWidth;
+        int[] columnGaps;
         int countLabelWidth;
+        int countValueWidth;
     }
 }

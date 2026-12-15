@@ -1,7 +1,8 @@
 param(
     [string]$InstanceDir = '',
     [string]$MultiMcDir = '',
-    [string]$JdkHome = ''
+    [string]$JdkHome = '',
+    [string]$SpeedRunApiJar = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,7 +23,18 @@ $gsonJar = Join-Path $librariesDir 'com\google\code\gson\gson\2.8.0\gson-2.8.0.j
 $guavaJar = Join-Path $librariesDir 'com\google\guava\guava\21.0\guava-21.0.jar'
 $brigadierJar = Join-Path $librariesDir 'com\mojang\brigadier\1.0.17\brigadier-1.0.17.jar'
 
-$dependencies = @($mcJar, $loaderJar, $mixinJar, $lwjglJar, $glfwJar, $log4jJar, $gsonJar, $guavaJar, $brigadierJar)
+if ([string]::IsNullOrWhiteSpace($SpeedRunApiJar)) {
+    $speedRunApiFile = Get-ChildItem -Path (Join-Path $minecraftDir 'mods') -Filter 'speedrunapi-*.jar' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if ($speedRunApiFile) {
+        $SpeedRunApiJar = $speedRunApiFile.FullName
+    }
+}
+if ([string]::IsNullOrWhiteSpace($SpeedRunApiJar)) {
+    throw 'SpeedRunAPI is required for the optional config screen. Install speedrunapi-*.jar in the instance mods folder or pass -SpeedRunApiJar.'
+}
+
+$dependencies = @($mcJar, $loaderJar, $mixinJar, $lwjglJar, $glfwJar, $log4jJar, $gsonJar, $guavaJar, $brigadierJar, $SpeedRunApiJar)
 foreach ($dependency in $dependencies) {
     if (-not (Test-Path -LiteralPath $dependency)) {
         throw "Required dependency was not found: $dependency"
@@ -46,7 +58,7 @@ $javac = Join-Path $JdkHome 'bin\javac.exe'
 $jar = Join-Path $JdkHome 'bin\jar.exe'
 $classesDir = Join-Path $projectRoot 'build\classes'
 $distDir = Join-Path $projectRoot 'dist'
-$outputJar = Join-Path $distDir 'NoResetStats-1.0.0+1.16.1.jar'
+$outputJar = Join-Path $distDir 'NoResetStats-1.0.1+1.16.1.jar'
 
 if (Test-Path -LiteralPath $classesDir) {
     Remove-Item -LiteralPath $classesDir -Recurse -Force
