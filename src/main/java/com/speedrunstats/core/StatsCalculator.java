@@ -119,7 +119,8 @@ public final class StatsCalculator {
                 totalSaves, completedSaves, count, excludedRuns,
                 mean, median, populationStdDev, populationVariance,
                 sampleStdDev, sampleVariance, fastest, slowest, fastestSave, slowestSave, useRta,
-                textLanguage, Collections.unmodifiableList(compact),
+                textLanguage, Collections.unmodifiableList(runs),
+                Collections.unmodifiableList(compact),
                 Collections.unmodifiableList(detailed), Collections.unmodifiableList(hudRows));
     }
 

@@ -13,6 +13,8 @@ import net.minecraft.class_327;
 import net.minecraft.class_332;
 import net.minecraft.class_337;
 import net.minecraft.class_4587;
+import net.minecraft.class_2588;
+import net.minecraft.class_424;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -52,13 +54,19 @@ public final class StatsOverlay extends class_332 {
     private static final int BOSS_BAR_MARGIN = 4;
 
     private static long lastErrorLogMillis;
+    private static ClickRegion fastestClickRegion;
+    private static ClickRegion slowestClickRegion;
 
     private StatsOverlay() {
     }
 
     public static void render(class_4587 matrices, boolean titleScreen) {
+        render(matrices, titleScreen, Integer.MIN_VALUE, Integer.MIN_VALUE);
+    }
+
+    public static void render(class_4587 matrices, boolean titleScreen, int mouseX, int mouseY) {
         try {
-            renderInternal(matrices, titleScreen);
+            renderInternal(matrices, titleScreen, mouseX, mouseY);
         } catch (RuntimeException exception) {
             long now = System.currentTimeMillis();
             if (now - lastErrorLogMillis > 30000L) {
@@ -68,7 +76,9 @@ public final class StatsOverlay extends class_332 {
         }
     }
 
-    private static void renderInternal(class_4587 matrices, boolean titleScreen) {
+    private static void renderInternal(class_4587 matrices, boolean titleScreen, int mouseX, int mouseY) {
+        fastestClickRegion = null;
+        slowestClickRegion = null;
         ClientConfig config = SpeedrunStatsClient.getConfig();
         StatsManager manager = SpeedrunStatsClient.getStatsManager();
         if (config == null || manager == null) {
@@ -79,8 +89,17 @@ public final class StatsOverlay extends class_332 {
             return;
         }
 
+        class_327 font = client.field_1772;
+        int screenWidth = client.method_22683().method_4486();
+        int screenHeight = client.method_22683().method_4502();
+        StatsSnapshot snapshot = manager.getSnapshot();
+        if (snapshot != null) {
+            PopupManager.update(snapshot);
+        }
+        boolean popupActive = PopupManager.hasActivePopup();
+
         if (!titleScreen) {
-            if (!config.showInHud) {
+            if (!config.showInHud && !popupActive) {
                 return;
             }
             if (!class_310.method_1498()) {
@@ -88,14 +107,10 @@ public final class StatsOverlay extends class_332 {
             }
         }
 
-        class_327 font = client.field_1772;
-        int screenWidth = client.method_22683().method_4486();
-        int screenHeight = client.method_22683().method_4502();
-
         if (titleScreen) {
             int panelBottom = -1;
+            String clickHint = null;
             if (config.showOnTitle) {
-                StatsSnapshot snapshot = manager.getSnapshot();
                 if (snapshot != null) {
                     String countLabel = snapshot.language.cleared();
                     String countText = snapshot.countText();
@@ -105,20 +120,33 @@ public final class StatsOverlay extends class_332 {
                     int y = clamp(config.titleY, 0, Math.max(0, screenHeight - layout.height));
                     INSTANCE.drawPanel(matrices, font, snapshot.header(), countLabel, countText, rows,
                             layout, x, y, config.backgroundAlpha);
+                    INSTANCE.updateClickRegions(client, font, snapshot, layout, rows, x, y);
+                    ClickRegion hovered = findHoveredRegion(mouseX, mouseY);
+                    if (hovered != null) {
+                        INSTANCE.drawUnderline(matrices, hovered);
+                        clickHint = snapshot.language.titlePanelClickHint();
+                    }
                     panelBottom = y + layout.height;
                 }
             }
             INSTANCE.drawExportFeedback(matrices, font, config, screenWidth, screenHeight, panelBottom);
+            PopupManager.render(matrices, font, screenWidth, screenHeight);
+            if (clickHint != null) {
+                INSTANCE.drawClickTooltip(matrices, font, clickHint, mouseX, mouseY, screenWidth,
+                        screenHeight);
+            }
             return;
         }
 
-        StatsSnapshot snapshot = manager.getSnapshot();
         if (snapshot == null) {
             return;
         }
 
-        int visibleBossBars = visibleBossBarCount(client, screenHeight);
-        INSTANCE.drawHudBanner(matrices, font, config, snapshot, screenWidth, screenHeight, visibleBossBars);
+        if (config.showInHud) {
+            int visibleBossBars = visibleBossBarCount(client, screenHeight);
+            INSTANCE.drawHudBanner(matrices, font, config, snapshot, screenWidth, screenHeight, visibleBossBars);
+        }
+        PopupManager.render(matrices, font, screenWidth, screenHeight);
     }
 
     private static Layout measure(class_327 font, String header, String countLabel, String countText,
@@ -282,6 +310,116 @@ public final class StatsOverlay extends class_332 {
         }
     }
 
+    private void updateClickRegions(class_310 client, class_327 font, StatsSnapshot snapshot,
+                                    Layout layout, List<PanelRow> rows, int x, int y) {
+        int leftX = x + PADDING;
+        int infoValueX = leftX + layout.infoLabelWidth + CELL_GAP;
+        int rowY = y + ROWS_OFFSET;
+        for (PanelRow row : rows) {
+            if (row.rightLabel.length() == 0 && row.leftValue.length() > 0
+                    && client.method_1586().method_230(row.leftValue)) {
+                int rightX = infoValueX + font.method_1727(row.leftValue);
+                if (row.leftLabel.equals(snapshot.language.fastestSave())) {
+                    fastestClickRegion = new ClickRegion(leftX - 1, rowY - 1, rightX + 1,
+                            rowY + LINE_HEIGHT - 1, row.leftValue);
+                } else if (row.leftLabel.equals(snapshot.language.slowestSave())) {
+                    slowestClickRegion = new ClickRegion(leftX - 1, rowY - 1, rightX + 1,
+                            rowY + LINE_HEIGHT - 1, row.leftValue);
+                }
+            }
+            rowY += LINE_HEIGHT;
+        }
+    }
+
+    public static boolean handleTitleClick(double mouseX, double mouseY, int button) {
+        if (button != 0) {
+            return false;
+        }
+        ClickRegion target = findHoveredRegion(mouseX, mouseY);
+        if (target == null) {
+            return false;
+        }
+        loadWorld(target.saveName);
+        return true;
+    }
+
+    private static ClickRegion findHoveredRegion(double mouseX, double mouseY) {
+        if (fastestClickRegion != null && fastestClickRegion.contains(mouseX, mouseY)) {
+            return fastestClickRegion;
+        }
+        if (slowestClickRegion != null && slowestClickRegion.contains(mouseX, mouseY)) {
+            return slowestClickRegion;
+        }
+        return null;
+    }
+
+    private void drawUnderline(class_4587 matrices, ClickRegion region) {
+        method_25294(matrices, region.x1 + 1, region.y2, region.x2 - 1, region.y2 + 1,
+                0xFFFFFFFF);
+    }
+
+    private void drawClickTooltip(class_4587 matrices, class_327 font, String hint, int mouseX,
+                                  int mouseY, int screenWidth, int screenHeight) {
+        int boxWidth = font.method_1727(hint) + 8;
+        int boxHeight = 13;
+        int x = mouseX + 10;
+        int y = mouseY - 14;
+        if (x + boxWidth > screenWidth - 2) {
+            x = screenWidth - 2 - boxWidth;
+        }
+        if (y < 2) {
+            y = mouseY + 14;
+        }
+        if (y + boxHeight > screenHeight - 2) {
+            y = screenHeight - 2 - boxHeight;
+        }
+        x = Math.max(2, x);
+        y = Math.max(2, y);
+        method_25294(matrices, x, y, x + boxWidth, y + boxHeight, 0xF0100010);
+        method_25294(matrices, x, y, x + boxWidth, y + 1, 0xFF5000FF);
+        method_25294(matrices, x, y + boxHeight - 1, x + boxWidth, y + boxHeight, 0xFF5000FF);
+        method_25294(matrices, x, y, x + 1, y + boxHeight, 0xFF5000FF);
+        method_25294(matrices, x + boxWidth - 1, y, x + boxWidth, y + boxHeight, 0xFF5000FF);
+        method_25303(matrices, font, hint, x + 4, y + 2, 0xFFFFFF);
+    }
+
+    private static void loadWorld(String saveName) {
+        class_310 client = class_310.method_1551();
+        if (client == null) {
+            return;
+        }
+        try {
+            if (!client.method_1586().method_230(saveName)) {
+                LOGGER.warn("Cannot load {}: the save folder is no longer present", saveName);
+                return;
+            }
+            client.method_1507(new class_424(new class_2588("selectWorld.data_read")));
+            client.method_29606(saveName);
+        } catch (RuntimeException exception) {
+            LOGGER.error("Could not load world {} from the title panel", saveName, exception);
+        }
+    }
+
+    private static final class ClickRegion {
+        private final int x1;
+        private final int y1;
+        private final int x2;
+        private final int y2;
+        private final String saveName;
+
+        private ClickRegion(int x1, int y1, int x2, int y2, String saveName) {
+            this.x1 = x1;
+            this.y1 = y1;
+            this.x2 = x2;
+            this.y2 = y2;
+            this.saveName = saveName;
+        }
+
+        private boolean contains(double mouseX, double mouseY) {
+            return mouseX >= this.x1 && mouseX < this.x2 && mouseY >= this.y1 && mouseY < this.y2;
+        }
+    }
+
     private void drawHudBanner(class_4587 matrices, class_327 font, ClientConfig config,
                                StatsSnapshot snapshot, int screenWidth, int screenHeight,
                                int visibleBossBars) {
@@ -301,6 +439,7 @@ public final class StatsOverlay extends class_332 {
             int lastBarBottom = BOSS_BAR_TOP + BOSS_BAR_STEP * (visibleBossBars - 1) + BOSS_BAR_HEIGHT;
             y = Math.max(y, lastBarBottom + BOSS_BAR_MARGIN);
         }
+        y += PopupManager.getHudShift();
         if (y + drawHeight > screenHeight) {
             y = Math.max(0, screenHeight - drawHeight);
         }

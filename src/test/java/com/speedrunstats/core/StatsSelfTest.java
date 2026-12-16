@@ -31,7 +31,9 @@ public final class StatsSelfTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Path saves = Files.createTempDirectory("noresetstats-saves-fixture");
+        Path gameDirectory = Files.createTempDirectory("noresetstats-fixture");
+        Path saves = gameDirectory.resolve("saves");
+        Files.createDirectories(saves);
         try {
             createFixture(saves);
             SavesScanner.ScanResult scan = SavesScanner.scan(saves);
@@ -122,11 +124,12 @@ public final class StatsSelfTest {
             check(SavesScanner.parseTimeMillis("1:08:40.069") == 4_120_069L, "parse long time");
             check(SavesScanner.parseTimeMillis("1:50.896") == 110_896L, "parse short time");
 
-            testExport(saves);
+            testExport(gameDirectory, saves);
+            testArchive();
             testIncrementalScan();
             testCsvFormulaInjection();
         } finally {
-            deleteRecursively(saves);
+            deleteRecursively(gameDirectory);
         }
 
         System.out.println("SELF TEST PASSED");
@@ -140,7 +143,10 @@ public final class StatsSelfTest {
             Files.createDirectories(log.getParent());
             String resultLine = "Result > IGT: " + DurationFormat.formatDuration(IGT_MILLIS[i])
                     + ", RTA: " + DurationFormat.formatDuration(RTA_MILLIS[i]);
-            Files.write(log, Collections.singletonList(resultLine), StandardCharsets.UTF_8);
+            Files.write(log, Arrays.asList(resultLine, "Run Date : 26.12.16 00:45:02"),
+                    StandardCharsets.UTF_8);
+            Files.write(speedrunigt.resolve("record.json"),
+                    Collections.singletonList("{\"test\":true}"), StandardCharsets.UTF_8);
 
             Path events = speedrunigt.resolve("events.log");
             String creditsLine = "rsg.credits " + RTA_MILLIS[i] + " " + IGT_MILLIS[i];
@@ -159,24 +165,29 @@ public final class StatsSelfTest {
         Files.createDirectories(saves.resolve(WORLD_NAMES[5]).resolve("speedrunigt"));
     }
 
-    private static void testExport(Path saves) throws Exception {
+    private static void testExport(Path gameDirectory, Path saves) throws Exception {
         Path exportRoot = Files.createTempDirectory("noresetstats-export-test");
         Path rtaRoot = Files.createTempDirectory("noresetstats-export-rta-test");
         Path chineseRoot = Files.createTempDirectory("noresetstats-export-chinese-test");
         try {
-            StatsExporter.ExportResult exported = StatsExporter.export(exportRoot, saves, false,
+            RunArchive archive = RunArchive.open(gameDirectory);
+            archive.updateFromScan(SavesScanner.scan(saves));
+            archive.saveIfDirty();
+            RunArchive.Snapshot history = archive.snapshot();
+            StatsExporter.ExportResult exported = StatsExporter.export(exportRoot, history, false,
                     Language.ENGLISH);
             check(exported.directory.startsWith(exportRoot), "export directory should be under the root");
-            check(exported.completedSaves == 5, "export completed saves: " + exported.completedSaves);
+            check(exported.completedSaves == 4, "export completed saves: " + exported.completedSaves);
             check(exported.includedRuns == 4, "export included runs: " + exported.includedRuns);
             check(Files.isRegularFile(exported.summaryFile), "summary.txt missing");
             check(Files.isRegularFile(exported.csvFile), "saves.csv missing");
             check(Files.isRegularFile(exported.jsonFile), "data.json missing");
+            check(Files.isRegularFile(exported.htmlFile), "report.html missing");
 
             String summary = read(exported.summaryFile);
             check(summary.startsWith("\uFEFF"), "summary.txt should have UTF-8 BOM");
-            check(summary.contains("Total saves: 6"), "summary total saves");
-            check(summary.contains("Completed saves: 5"), "summary completed saves");
+            check(summary.contains("Total saves: 5"), "summary total saves");
+            check(summary.contains("Completed saves: 4"), "summary completed saves");
             check(summary.contains("Included in current stats: 4"), "summary included runs");
             check(summary.contains("Exclude cheated runs: Yes"), "summary exclusion setting");
             check(summary.contains("Average time: 21:15.000"), "summary mean");
@@ -185,21 +196,21 @@ public final class StatsSelfTest {
             check(summary.contains("Variance (population): 196875.00 s²"), "summary variance");
             check(summary.contains("Fastest run: 10:00.000 (Test World 1)"), "summary fastest");
             check(summary.contains("Slowest run: 30:00.000 (Test World 5)"), "summary slowest");
+            check(summary.contains("- report.html"), "summary html report note");
 
             String csv = read(exported.csvFile);
             check(csv.startsWith("\uFEFFSave,Completed,IGT,IGT (ms),RTA,RTA (ms),Cheated Before Completion,"
                     + "Included in Current Stats\r\n"), "csv should start with BOM and English header");
             check(csv.contains("\r\n"), "csv should use CRLF");
             check(csv.contains("Test World 6,No,,,,,,No\r\n"), "csv incomplete row");
-            check(csv.contains("Test World 2,Yes,15:00.000,900000,16:00.000,960000,Yes,No\r\n"),
-                    "csv cheated row should be excluded");
+            check(!csv.contains("Test World 2"), "cheated save should not appear in the export");
             check(csv.contains("Test World 1,Yes,10:00.000,600000,11:00.000,660000,No,Yes\r\n"),
                     "csv post-completion cheats row");
 
             String json = read(exported.jsonFile);
             check(!json.startsWith("\uFEFF"), "json should not have BOM");
-            check(json.contains("\"totalSaves\": 6"), "json total saves");
-            check(json.contains("\"completedSaves\": 5"), "json completed saves");
+            check(json.contains("\"totalSaves\": 5"), "json total saves");
+            check(json.contains("\"completedSaves\": 4"), "json completed saves");
             check(json.contains("\"includedRuns\": 4"), "json included runs");
             check(json.contains("\"mean\": \"21:15.000\""), "json mean");
             check(json.contains("\"fastestSave\": \"Test World 1\""), "json fastest save");
@@ -207,23 +218,39 @@ public final class StatsSelfTest {
             check(json.trim().endsWith("}"), "json should be an object");
             check(!json.contains("NaN") && !json.contains("Infinity"), "json should not contain non-finite numbers");
 
-            StatsExporter.ExportResult rta = StatsExporter.export(rtaRoot, saves, true, Language.ENGLISH);
-            check(rta.completedSaves == 5, "RTA export completed saves");
+            String html = read(exported.htmlFile);
+            check(!html.startsWith("\uFEFF"), "html should not have BOM");
+            check(html.startsWith("<!DOCTYPE html>"), "html doctype");
+            check(html.contains("<html lang=\"en\">"), "html English language");
+            check(html.contains("Average time"), "html average label");
+            check(html.contains("21:15.000"), "html average value");
+            check(html.contains("Test World 6"), "html incomplete save row");
+            check(!html.contains("Test World 2"), "cheated save should not appear in the html report");
+
+            StatsExporter.ExportResult rta = StatsExporter.export(rtaRoot, history, true,
+                    Language.ENGLISH);
+            check(rta.completedSaves == 4, "RTA export completed saves");
             check(rta.includedRuns == 4, "RTA export included runs");
             String rtaSummary = read(rta.summaryFile);
             check(rtaSummary.contains("Time mode: RTA"), "RTA summary mode");
             check(rtaSummary.contains("Average time: 22:15.000"), "RTA summary mean");
             String rtaJson = read(rta.jsonFile);
             check(rtaJson.contains("\"timeMode\": \"RTA\""), "RTA json mode");
+            String rtaHtml = read(rta.htmlFile);
+            check(rtaHtml.contains("<strong>RTA</strong>"), "RTA html mode");
 
-            StatsExporter.ExportResult chinese = StatsExporter.export(chineseRoot, saves, false,
+            StatsExporter.ExportResult chinese = StatsExporter.export(chineseRoot, history, false,
                     Language.CHINESE);
             String chineseSummary = read(chinese.summaryFile);
-            check(chineseSummary.contains("存档总数: 6"), "Chinese summary total saves");
+            check(chineseSummary.contains("存档总数: 5"), "Chinese summary total saves");
             check(chineseSummary.contains("平均用时: 21:15.000"), "Chinese summary mean");
             String chineseCsv = read(chinese.csvFile);
             check(chineseCsv.startsWith("\uFEFF存档名,"), "Chinese csv header");
             check(chineseCsv.contains("Test World 6,否,,,,,,否\r\n"), "Chinese csv incomplete row");
+            check(!chineseCsv.contains("Test World 2"), "cheated save should not appear in the Chinese export");
+            String chineseHtml = read(chinese.htmlFile);
+            check(chineseHtml.contains("<html lang=\"zh-CN\">"), "Chinese html language");
+            check(!chineseHtml.contains("Test World 2"), "cheated save should not appear in the Chinese html report");
         } finally {
             deleteRecursively(exportRoot);
             deleteRecursively(rtaRoot);
@@ -323,8 +350,145 @@ public final class StatsSelfTest {
         }
     }
 
+    private static void testArchive() throws Exception {
+        Path gameDirectory = Files.createTempDirectory("noresetstats-archive-fixture");
+        Path saves = gameDirectory.resolve("saves");
+        Files.createDirectories(saves);
+        try {
+            createFixture(saves);
+            SavesScanner.ScanResult scan = SavesScanner.scan(saves);
+            RunArchive archive = RunArchive.open(gameDirectory);
+            check(archive.snapshot().totalSaves == 0, "new archive should be empty");
+            check(archive.updateFromScan(scan), "first scan should change the archive");
+            check(archive.saveIfDirty(), "archive should be saved");
+            RunArchive.Snapshot history = archive.snapshot();
+            check(history.totalSaves == 5, "archive total saves");
+            check(history.runs.size() == 4, "archive completed runs");
+            StatsSnapshot stats = StatsCalculator.compute(history.runs, history.totalSaves, false,
+                    Language.ENGLISH);
+            check(stats.completedRuns == 4, "archive included runs");
+            check(stats.completedSaves == 4, "archive completed saves");
+            check(stats.excludedRuns == 0, "archive excluded runs");
+            check("4 / 5".equals(stats.countText()), "archive count text: " + stats.countText());
+            check(archive.hasUnfinishedPresentSave(), "unfinished present save should be detected");
+            check(archive.isUnfinishedPresent("Test World 6"), "unfinished save lookup");
+            check(!archive.isUnfinishedPresent("Test World 1"), "completed save is not unfinished");
+            check(!archive.isUnfinishedPresent("Test World 2"), "cheated save is not unfinished");
+            for (RunRecord run : history.runs) {
+                check(run.getCompletedAtMillis() > 0L, "completion date missing for " + run.getSaveName());
+            }
+
+            Path evidence = gameDirectory.resolve("noresetstats").resolve("evidence");
+            check(Files.isRegularFile(evidence.resolve("Test World 1").resolve("record.json")),
+                    "evidence record.json missing");
+            check(Files.isRegularFile(evidence.resolve("Test World 1").resolve("events.log")),
+                    "evidence events.log missing");
+            check(Files.isRegularFile(evidence.resolve("Test World 1").resolve("logs")
+                    .resolve("igt_timer.log")), "evidence igt_timer.log missing");
+            check(!Files.exists(evidence.resolve("Test World 2")),
+                    "cheated save should not have evidence");
+            check(!Files.exists(evidence.resolve("Test World 6")),
+                    "incomplete save should not have evidence");
+
+            // An unfinished save created with cheats enabled must not enter the archive at all.
+            Path cheatTest = saves.resolve("Cheat Test").resolve("speedrunigt");
+            Files.createDirectories(cheatTest.resolve("logs"));
+            Files.write(cheatTest.resolve("events.log"),
+                    Collections.singletonList("common.enable_cheats 0 0"), StandardCharsets.UTF_8);
+            archive.updateFromScan(SavesScanner.scan(saves));
+            boolean containsCheatTest = false;
+            for (SaveEntry save : archive.snapshot().saves) {
+                if ("Cheat Test".equals(save.getSaveName())) {
+                    containsCheatTest = true;
+                }
+            }
+            check(!containsCheatTest, "unfinished cheated save should not be archived");
+            check(!archive.isUnfinishedPresent("Cheat Test"),
+                    "unfinished cheated save should not be an unfinished save for the guard");
+            check(archive.hasUnfinishedPresentSave(),
+                    "remaining valid unfinished save should still be detected");
+            check(!Files.exists(evidence.resolve("Cheat Test")),
+                    "unfinished cheated save should not have evidence");
+
+            // Deleting saves must not change the archive statistics.
+            deleteRecursively(saves.resolve("Test World 1"));
+            deleteRecursively(saves.resolve("Test World 6"));
+            SavesScanner.ScanResult afterDeletion = SavesScanner.scan(saves);
+            check(archive.updateFromScan(afterDeletion), "deleting saves should update presence");
+            archive.saveIfDirty();
+            RunArchive.Snapshot afterDeleteHistory = archive.snapshot();
+            check(afterDeleteHistory.totalSaves == 5, "deleted saves should remain in the archive");
+            check(afterDeleteHistory.runs.size() == 4, "deleted completed save should remain completed");
+            StatsSnapshot afterDeleteStats = StatsCalculator.compute(afterDeleteHistory.runs,
+                    afterDeleteHistory.totalSaves, false, Language.ENGLISH);
+            check("4 / 5".equals(afterDeleteStats.countText()),
+                    "statistics must survive deletion: " + afterDeleteStats.countText());
+            check(Files.isRegularFile(evidence.resolve("Test World 1").resolve("record.json")),
+                    "evidence should survive deletion");
+            check(!archive.hasUnfinishedPresentSave(),
+                    "deleted unfinished save should not block a new world");
+            check(!archive.isUnfinishedPresent("Test World 6"),
+                    "deleted unfinished save should no longer be protected");
+            String historyText = read(gameDirectory.resolve("noresetstats").resolve("history.tsv"));
+            check(historyText.contains("Test+World+1\t0\t1"), "deleted completed archive row");
+            check(historyText.contains("Test+World+6\t0\t0"), "deleted incomplete archive row");
+            check(!historyText.contains("Test+World+2"), "cheated save should not be archived");
+
+            // Editing a completed log must not change the archived result.
+            Path log = saves.resolve("Test World 3").resolve("speedrunigt").resolve("logs")
+                    .resolve("igt_timer.log");
+            Files.write(log, Arrays.asList("Result > IGT: 0:01.000, RTA: 0:01.000",
+                    "Run Date : 26.12.16 00:45:02"), StandardCharsets.UTF_8);
+            archive.updateFromScan(SavesScanner.scan(saves));
+            RunRecord archivedRun = null;
+            for (RunRecord run : archive.snapshot().runs) {
+                if ("Test World 3".equals(run.getSaveName())) {
+                    archivedRun = run;
+                }
+            }
+            check(archivedRun != null && archivedRun.getIgtMillis() == 1_200_000L,
+                    "archived result should be immutable");
+
+            // Enabling cheats in a previously archived save discards its archive row and evidence.
+            Files.write(saves.resolve("Test World 4").resolve("speedrunigt").resolve("events.log"),
+                    Arrays.asList("common.enable_cheats 0 0",
+                            "rsg.credits " + RTA_MILLIS[3] + " " + IGT_MILLIS[3]),
+                    StandardCharsets.UTF_8);
+            archive.updateFromScan(SavesScanner.scan(saves));
+            RunArchive.Snapshot afterInvalidation = archive.snapshot();
+            check(afterInvalidation.totalSaves == 4, "invalidated save should leave the archive");
+            check(afterInvalidation.runs.size() == 3, "invalidated run should leave the archive");
+            check(!Files.exists(evidence.resolve("Test World 4")),
+                    "invalidated save evidence should be removed");
+            StatsSnapshot invalidatedStats = StatsCalculator.compute(afterInvalidation.runs,
+                    afterInvalidation.totalSaves, false, Language.ENGLISH);
+            check("3 / 4".equals(invalidatedStats.countText()),
+                    "count after invalidation: " + invalidatedStats.countText());
+            check(!archive.isUnfinishedPresent("Test World 4"),
+                    "invalidated save should not be protected");
+            archive.saveIfDirty();
+
+            // Reload the archive from disk.
+            RunArchive reloaded = RunArchive.open(gameDirectory);
+            RunArchive.Snapshot reloadedHistory = reloaded.snapshot();
+            check(reloadedHistory.totalSaves == 4, "archive reload total");
+            check(reloadedHistory.runs.size() == 3, "archive reload completed runs");
+            StatsSnapshot reloadedStats = StatsCalculator.compute(reloadedHistory.runs,
+                    reloadedHistory.totalSaves, false, Language.ENGLISH);
+            check("3 / 4".equals(reloadedStats.countText()), "reloaded archive count text");
+            reloaded.clearAll();
+            check(reloaded.snapshot().totalSaves == 0, "cleared archive total");
+            check(reloaded.snapshot().runs.size() == 0, "cleared archive runs");
+            check(!reloaded.hasUnfinishedPresentSave(), "cleared archive unfinished state");
+        } finally {
+            deleteRecursively(gameDirectory);
+        }
+    }
+
     private static void testCsvFormulaInjection() throws Exception {
-        Path saves = Files.createTempDirectory("noresetstats-csv-fixture");
+        Path gameDirectory = Files.createTempDirectory("noresetstats-csv-fixture");
+        Path saves = gameDirectory.resolve("saves");
+        Files.createDirectories(saves);
         Path exportRoot = Files.createTempDirectory("noresetstats-csv-export");
         try {
             Path speedrunigt = saves.resolve("=SUM(A1)").resolve("speedrunigt");
@@ -334,14 +498,16 @@ public final class StatsSelfTest {
                     StandardCharsets.UTF_8);
             Files.write(speedrunigt.resolve("events.log"),
                     Collections.singletonList("rsg.credits 600000 600000"), StandardCharsets.UTF_8);
-            StatsExporter.ExportResult exported = StatsExporter.export(exportRoot, saves, false,
-                    Language.ENGLISH);
+            RunArchive archive = RunArchive.open(gameDirectory);
+            archive.updateFromScan(SavesScanner.scan(saves));
+            StatsExporter.ExportResult exported = StatsExporter.export(exportRoot,
+                    archive.snapshot(), false, Language.ENGLISH);
             check(exported.completedSaves == 1, "CSV fixture completed count");
             check(exported.includedRuns == 1, "CSV fixture included count");
             String csv = read(exported.csvFile);
             check(csv.contains("'=SUM(A1),Yes,"), "CSV formula-leading save name should be neutralized");
         } finally {
-            deleteRecursively(saves);
+            deleteRecursively(gameDirectory);
             deleteRecursively(exportRoot);
         }
     }

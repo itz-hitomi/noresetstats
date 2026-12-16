@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "noresetstats",
-  "version": "1.0.3+1.16.1",
+  "version": "1.6.3+1.16.1",
   "name": "NoResetStats",
   "description": "Reads SpeedRunIGT results from all saves, shows live completed-run statistics on the title screen and a fixed-size top-centre in-game HUD strip, and exports all run data from a title-screen button.",
   "icon": "assets/noresetstats/icon.png",

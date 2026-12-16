@@ -1,6 +1,7 @@
 package com.speedrunstats;
 
 import com.speedrunstats.core.Language;
+import com.speedrunstats.core.RunArchive;
 import com.speedrunstats.core.StatsExporter;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
@@ -64,9 +65,14 @@ public final class SpeedrunStatsExporter {
                 public void run() {
                     try {
                         Path gameDirectory = FabricLoader.getInstance().getGameDir();
+                        StatsManager manager = SpeedrunStatsClient.getStatsManager();
+                        if (manager == null) {
+                            throw new IllegalStateException("Stats manager is not loaded");
+                        }
+                        RunArchive.Snapshot history = manager.getArchive().snapshot();
                         StatsExporter.ExportResult result = StatsExporter.export(
                                 gameDirectory.resolve("noresetstats-exports"),
-                                gameDirectory.resolve("saves"),
+                                history,
                                 useRta,
                                 language);
                         lastFeedback = new Feedback(

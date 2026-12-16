@@ -31,6 +31,7 @@ public final class ClientConfig {
     public volatile int hudX = 0;
     public volatile int hudY = 4;
     public volatile int backgroundAlpha = 160;
+    public volatile boolean debugMode = false;
 
     private ClientConfig(Path file) {
         this.file = file;
@@ -65,6 +66,7 @@ public final class ClientConfig {
         this.hudX = readInt(properties, "hud_x", this.hudX);
         this.hudY = Math.max(0, readInt(properties, "hud_y", this.hudY));
         this.backgroundAlpha = clamp(readInt(properties, "background_alpha", this.backgroundAlpha), 0, 255);
+        this.debugMode = readBoolean(properties, "debug_mode", this.debugMode);
     }
 
     public synchronized void save() {
@@ -79,6 +81,7 @@ public final class ClientConfig {
         properties.setProperty("hud_x", Integer.toString(this.hudX));
         properties.setProperty("hud_y", Integer.toString(this.hudY));
         properties.setProperty("background_alpha", Integer.toString(this.backgroundAlpha));
+        properties.setProperty("debug_mode", Boolean.toString(this.debugMode));
 
         Path temp = this.file.resolveSibling(this.file.getFileName().toString() + ".tmp");
         try {

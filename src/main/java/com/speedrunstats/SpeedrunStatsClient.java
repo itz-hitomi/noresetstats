@@ -24,7 +24,7 @@ public final class SpeedrunStatsClient implements ClientModInitializer {
         Path configFile = configDirectory.resolve("noresetstats.properties");
         migrateLegacyConfig(configDirectory, configFile);
         config = ClientConfig.load(configFile);
-        statsManager = new StatsManager(gameDirectory.resolve("saves"), config);
+        statsManager = new StatsManager(gameDirectory, config);
         statsManager.start();
         LOGGER.info("NoResetStats initialized; watching {}", gameDirectory.resolve("saves"));
     }

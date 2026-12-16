@@ -7,6 +7,9 @@ import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -46,6 +49,10 @@ public final class SavesScanner {
             "\\bRTA:\\s*([0-9]+(?::[0-9]+)*(?:\\.[0-9]+)?)");
     private static final Pattern CREDITS_VALUES_PATTERN = Pattern.compile(
             "^rsg\\.credits\\s+([0-9]+)\\s+([0-9]+).*$");
+    private static final Pattern RUN_DATE_PATTERN = Pattern.compile(
+            "^Run Date\\s*:\\s*(\\d{2}\\.\\d{2}\\.\\d{2} \\d{2}:\\d{2}:\\d{2}).*$");
+    private static final DateTimeFormatter RUN_DATE_FORMAT =
+            DateTimeFormatter.ofPattern("yy.MM.dd HH:mm:ss");
     private static final int MAX_PENDING_CHARS = 8192;
 
     private final Map<Path, SaveCache> caches = new HashMap<Path, SaveCache>();
@@ -139,12 +146,20 @@ public final class SavesScanner {
                         }
                     }
                     if (times == null) {
-                        saves.add(new SaveEntry(saveName, null));
+                        saves.add(new SaveEntry(saveName, null, cache.events.cheatedBeforeCredits));
                         continue;
                     }
 
                     boolean cheated = cache.events.cheatedBeforeCredits;
-                    RunRecord run = new RunRecord(saveName, times.igtMillis, times.rtaMillis, cheated);
+                    long completedAt = cache.log.firstResultCompletedAtMillis;
+                    if (completedAt <= 0L) {
+                        completedAt = cache.log.lastModified;
+                    }
+                    if (completedAt <= 0L) {
+                        completedAt = cache.events.lastModified;
+                    }
+                    RunRecord run = new RunRecord(saveName, times.igtMillis, times.rtaMillis, cheated,
+                            completedAt);
                     saves.add(new SaveEntry(saveName, run));
                     runs.add(run);
                 } catch (RuntimeException ignored) {
@@ -265,6 +280,12 @@ public final class SavesScanner {
                 if (parsed != null) {
                     cache.firstResult = parsed;
                 }
+            } else if (cache.firstResultCompletedAtMillis <= 0L
+                    && line.trim().startsWith("Run Date")) {
+                long completedAt = parseRunDateMillis(line.trim());
+                if (completedAt > 0L) {
+                    cache.firstResultCompletedAtMillis = completedAt;
+                }
             }
             start = newline + 1;
         }
@@ -322,6 +343,19 @@ public final class SavesScanner {
 
     private static boolean isEvent(String line, String eventName) {
         return line.equals(eventName) || line.startsWith(eventName + " ");
+    }
+
+    private static long parseRunDateMillis(String line) {
+        Matcher matcher = RUN_DATE_PATTERN.matcher(line);
+        if (!matcher.matches()) {
+            return 0L;
+        }
+        try {
+            return LocalDateTime.parse(matcher.group(1), RUN_DATE_FORMAT)
+                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        } catch (RuntimeException ignored) {
+            return 0L;
+        }
     }
 
     /**
@@ -403,6 +437,7 @@ public final class SavesScanner {
         long lastModified;
         String pending = "";
         RunTimes firstResult;
+        long firstResultCompletedAtMillis;
 
         LogCache copy() {
             LogCache copy = new LogCache();
@@ -411,6 +446,7 @@ public final class SavesScanner {
             copy.lastModified = this.lastModified;
             copy.pending = this.pending;
             copy.firstResult = this.firstResult;
+            copy.firstResultCompletedAtMillis = this.firstResultCompletedAtMillis;
             return copy;
         }
 
@@ -420,6 +456,7 @@ public final class SavesScanner {
             this.lastModified = other.lastModified;
             this.pending = other.pending;
             this.firstResult = other.firstResult;
+            this.firstResultCompletedAtMillis = other.firstResultCompletedAtMillis;
         }
 
         void clear() {
@@ -428,6 +465,7 @@ public final class SavesScanner {
             this.lastModified = 0L;
             this.pending = "";
             this.firstResult = null;
+            this.firstResultCompletedAtMillis = 0L;
         }
     }
 

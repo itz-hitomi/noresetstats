@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Adds the statistics panel after the vanilla title screen has drawn and an export button
@@ -42,7 +43,7 @@ public abstract class TitleScreenMixin {
     @Inject(method = "method_25394", at = @At("TAIL"))
     private void speedrunstats$renderStats(class_4587 matrices, int mouseX, int mouseY, float delta,
                                            CallbackInfo callbackInfo) {
-        StatsOverlay.render(matrices, true);
+        StatsOverlay.render(matrices, true, mouseX, mouseY);
     }
 
     @Inject(method = "method_25426", at = @At("TAIL"))
@@ -70,7 +71,7 @@ public abstract class TitleScreenMixin {
                 }
             }
             if (lowestBottom != Integer.MIN_VALUE) {
-                y = lowestBottom + 8;
+                y = lowestBottom + 4;
             }
         }
         y = Math.min(y, Math.max(0, screenHeight - 20 - 4));
@@ -81,5 +82,13 @@ public abstract class TitleScreenMixin {
                 button -> SpeedrunStatsExporter.exportFromTitleScreen());
         ((ScreenAddButtonInvoker) (Object) this).speedrunstats$addButton(exportButton);
         this.noresetstats$exportButton = exportButton;
+    }
+
+    @Inject(method = "method_25402", at = @At("HEAD"), cancellable = true)
+    private void noresetstats$clickTitlePanel(double mouseX, double mouseY, int button,
+                                               CallbackInfoReturnable<Boolean> callbackInfo) {
+        if (StatsOverlay.handleTitleClick(mouseX, mouseY, button)) {
+            callbackInfo.setReturnValue(Boolean.TRUE);
+        }
     }
 }

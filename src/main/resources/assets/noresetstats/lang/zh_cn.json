@@ -10,5 +10,9 @@
   "speedrunapi.config.noresetstats.option.showInHud": "游戏内 HUD 显示",
   "speedrunapi.config.noresetstats.option.showInHud.description": "是否在游戏内显示统计 HUD。",
   "speedrunapi.config.noresetstats.option.showInHud.value.true": "开启",
-  "speedrunapi.config.noresetstats.option.showInHud.value.false": "关闭"
+  "speedrunapi.config.noresetstats.option.showInHud.value.false": "关闭",
+  "speedrunapi.config.noresetstats.option.debugMode": "调试模式",
+  "speedrunapi.config.noresetstats.option.debugMode.description": "开启聊天栏本地测试命令：/nrstest pb 和 /nrstest avg <15|20|30|45|60>。",
+  "speedrunapi.config.noresetstats.option.debugMode.value.true": "开启",
+  "speedrunapi.config.noresetstats.option.debugMode.value.false": "关闭"
 }

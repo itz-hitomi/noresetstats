@@ -10,5 +10,9 @@
   "speedrunapi.config.noresetstats.option.showInHud": "Show in-game HUD",
   "speedrunapi.config.noresetstats.option.showInHud.description": "Show the statistics strip while playing.",
   "speedrunapi.config.noresetstats.option.showInHud.value.true": "On",
-  "speedrunapi.config.noresetstats.option.showInHud.value.false": "Off"
+  "speedrunapi.config.noresetstats.option.showInHud.value.false": "Off",
+  "speedrunapi.config.noresetstats.option.debugMode": "Debug mode",
+  "speedrunapi.config.noresetstats.option.debugMode.description": "Enables local chat test commands: /nrstest pb and /nrstest avg <15|20|30|45|60>.",
+  "speedrunapi.config.noresetstats.option.debugMode.value.true": "On",
+  "speedrunapi.config.noresetstats.option.debugMode.value.false": "Off"
 }

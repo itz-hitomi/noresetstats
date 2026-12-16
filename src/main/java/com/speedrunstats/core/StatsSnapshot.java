@@ -25,6 +25,7 @@ public final class StatsSnapshot {
     public final String slowestSave;
     public final boolean usingRta;
     public final Language language;
+    public final List<RunRecord> runs;
     public final List<PanelRow> compactRows;
     public final List<PanelRow> detailedRows;
     public final List<HudRow> hudRows;
@@ -35,7 +36,8 @@ public final class StatsSnapshot {
                   double populationStdDevMillis, double populationVarianceMillisSquared,
                   double sampleStdDevMillis, double sampleVarianceMillisSquared,
                   long fastestMillis, long slowestMillis, String fastestSave, String slowestSave,
-                  boolean usingRta, Language language, List<PanelRow> compactRows,
+                  boolean usingRta, Language language, List<RunRecord> runs,
+                  List<PanelRow> compactRows,
                   List<PanelRow> detailedRows,
                   List<HudRow> hudRows) {
         this.totalSaves = totalSaves;
@@ -54,6 +56,7 @@ public final class StatsSnapshot {
         this.slowestSave = slowestSave;
         this.usingRta = usingRta;
         this.language = language == null ? Language.ENGLISH : language;
+        this.runs = runs;
         this.compactRows = compactRows;
         this.detailedRows = detailedRows;
         this.hudRows = hudRows;

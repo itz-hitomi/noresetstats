@@ -7,7 +7,17 @@
     "InGameHudMixin",
     "BossBarHudAccessor",
     "ClickableWidgetAccessor",
-    "ScreenAddButtonInvoker"
+    "ScreenAddButtonInvoker",
+    "CreateWorldScreenMixin",
+    "WorldListEntryMixin",
+    "WorldListWidgetMixin",
+    "EntryListWidgetAccessor",
+    "WorldListEntryAccessor",
+    "CreateWorldScreenInvoker",
+    "OpenToLanScreenMixin",
+    "ScreenChatMixin",
+    "CommandDispatcherAccessor",
+    "ClientCommandTreeMixin"
   ],
   "injectors": {
     "defaultRequire": 1

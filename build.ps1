@@ -58,7 +58,7 @@ $javac = Join-Path $JdkHome 'bin\javac.exe'
 $jar = Join-Path $JdkHome 'bin\jar.exe'
 $classesDir = Join-Path $projectRoot 'build\classes'
 $distDir = Join-Path $projectRoot 'dist'
-$outputJar = Join-Path $distDir 'NoResetStats-1.0.3+1.16.1.jar'
+$outputJar = Join-Path $distDir 'NoResetStats-1.6.3+1.16.1.jar'
 
 if (Test-Path -LiteralPath $classesDir) {
     Remove-Item -LiteralPath $classesDir -Recurse -Force

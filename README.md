@@ -28,12 +28,21 @@ SpeedRunIGT stores each result in that world's `speedrunigt/logs/igt_timer.log`.
 - New worlds, new results and deleted worlds are picked up automatically.
 - English UI by default; Chinese can be selected in SpeedRunAPI's Mod Configs menu or with the `language` config key.
 - Title-screen statistics panel in the top-left corner, always including the fastest and slowest save names.
+- Click the fastest or slowest save name in the title-screen panel to load that world directly. Hovering those two lines underlines them and shows a "Left-click to enter save" tooltip next to the cursor. Deleted saves cannot be loaded, so those lines are not clickable.
+- New personal bests and first-time average milestones (below 1 hour, 45, 30, 20 and 15 minutes) show a top-centre experience-bottle toast with a slide animation and sound; the in-game HUD slides down with the toast and returns to its original position afterwards.
+- The SpeedRunAPI config screen has a debug mode switch. When enabled, `/nrstest pb` and `/nrstest avg 15|20|30|45|60` (60 displays as 1 hour) trigger the popups locally without sending the command to the server. These commands also appear in chat tab completion while debug mode is on.
 - Compact in-game HUD at the top centre: `Avg`, `Mdn`, `SD` and `PB`.
 - The in-game HUD automatically moves below active boss bars, including the Ender Dragon bar.
-- Export button on the title screen for `summary.txt`, `saves.csv` and `data.json`; the export runs in the background and shows progress.
+- Export button on the title screen for `summary.txt`, `saves.csv`, `data.json` and `report.html`; the export runs in the background and shows progress.
+- A persistent run archive under `.minecraft/noresetstats/` keeps statistics and SpeedRunIGT evidence even when a save folder is removed.
 - IGT by default; RTA can be selected in the config.
-- Runs that enabled cheats before completing are always excluded; cheats enabled after the credits screen are ignored.
-- Client-side, offline and read-only with respect to your saves. No Fabric API is required.
+- Saves that enable cheats before the first credits event are discarded immediately: they never enter the archive, statistics or exports. Cheats enabled only after the credits screen are ignored.
+- Warns when creating a new world without cheats while the current instance's `saves` folder contains an unfinished non-cheated save; you can go back or choose to create the world anyway, and the unfinished record stays in the archive. Worlds created with cheats enabled are still allowed. Atum's automatic reset/new-world flow shows the same warning.
+- Draws a red outline around the unfinished non-cheated save and pins it to the top of the singleplayer world list.
+- Warns before deleting an unfinished non-cheated save. If the player insists, all saves, the run archive and the exports are deleted and statistics restart from zero.
+- In an unfinished non-cheated world, the `Allow Cheats` option on the Open to LAN screen is locked until that run is completed; completed saves keep the normal LAN cheats option.
+- With SpeedRunAPI installed, the NoResetStats config screen has a `Clean` button. It deletes old world folders while keeping unfinished saves, the PB and slowest saves, and the latest 10 completed saves (that are still on disk). The archive and evidence are kept, so statistics do not change.
+- Client-side and offline; normal use only reads your saves. No Fabric API is required.
 
 ## Requirements
 
@@ -53,6 +62,19 @@ Fabric API is not required.
 4. Download the latest `NoResetStats-*.jar` from this repository's **Releases** page, or build it from source (see below).
 5. Place the JAR in `.minecraft/mods/` and start the game.
 6. If you previously installed an older development build, remove the old `speedrunstats-*.jar` so that only one copy is loaded.
+
+## Run archive
+
+The first time the mod sees a save it adds it to `.minecraft/noresetstats/`:
+
+- `history.tsv` stores one row per save ever seen: save name, present/completed flags, IGT and RTA, the cheated flag and the completion timestamp. Unfinished saves are included.
+- `evidence/<save name>/` stores copies of the completed run's `speedrunigt/record.json`, `speedrunigt/events.log` and `speedrunigt/logs/igt_timer.log`.
+
+Statistics and exports are calculated from this archive, not directly from the current saves directory. Once a save has been seen, removing its world folder does not remove it from the archive: an unfinished save stays in the denominator and a completed result stays in the completed count. Completed results and evidence copies are immutable snapshots, so editing the original logs later does not change the archived result. If the archive file cannot be read, it is moved aside as `history.tsv.corrupt-*`.
+
+Saves with `common.enable_cheats` before their first `rsg.credits` event are never archived. If such a save was archived before the cheats were detected, its archive row and evidence folder are removed.
+
+The new-world warning checks only saves that are currently present in this instance's `saves` folder; archived records of deleted saves do not affect it. Deleting an unfinished non-cheated save from the in-game world list shows a warning. Confirming that warning deletes every world in `saves`, the `.minecraft/noresetstats/` archive and evidence, and `.minecraft/noresetstats-exports/`, while keeping the config and mods. Deleting files outside the game (for example in File Explorer) cannot be intercepted by the mod.
 
 ## In-game display
 
@@ -97,6 +119,7 @@ The config file is created at `.minecraft/config/noresetstats.properties`. Resta
 | `title_x` / `title_y` | `4` / `4` | Title-screen panel position in GUI pixels |
 | `hud_x` / `hud_y` | `0` / `4` | HUD strip offset from top centre / top margin in GUI pixels |
 | `background_alpha` | `160` | Panel background opacity (0–255) |
+| `debug_mode` | `false` | Enables the local chat test commands `/nrstest pb` and `/nrstest avg` for 15, 20, 30, 45 or 60 |
 
 The title-screen/HUD switches and the language can be changed from SpeedRunAPI's Mod Configs menu and take effect immediately. Other settings are read at startup and take effect after a restart.
 
@@ -118,9 +141,10 @@ If SpeedRunAPI is not installed, set `language=english` or `language=chinese` in
 ## Statistics and data rules
 
 - A save is completed only when its `events.log` contains `rsg.credits`. The formatted `Result > IGT: ...` / `RTA: ...` line provides the times; if that line is missing, the RTA/IGT values from the first `rsg.credits` line are used. If multiple credits events exist, only the first one is used.
-- A `common.enable_cheats` event before the first `rsg.credits` marks the run as cheated and excludes it completely (from the completed count and the denominator). Cheats enabled only after the first `rsg.credits` (for example when enabling LAN cheats after finishing) do not taint the run.
+- A `common.enable_cheats` event before the first `rsg.credits` discards the whole save: it is removed from the archive (including its evidence copies), from all statistics and from exports. Cheats enabled only after the first `rsg.credits` (for example when enabling LAN cheats after finishing) do not taint the run.
 - A save without `rsg.credits` or usable times counts toward the denominator (non-cheated saves), but not toward completed runs.
 - Mean, median, standard deviation and variance use non-cheated completed runs only. Cheated runs cannot be included.
+- Statistics and exports are calculated from the persistent run archive, so deleting or editing save logs after a run does not change recorded results.
 - Logs are read incrementally, so only bytes appended after the previous scan are parsed. A partially written final line is ignored until it is complete, and the first completed result is kept.
 - If the RTA value is missing from a result line, IGT is used for both times; zero or unparseable result lines are ignored.
 - Standard deviation and variance are calculated as population statistics (divide by N).
@@ -135,12 +159,15 @@ Click the **Export Speedrun Data** button (labelled **导出速通数据** in Ch
 | File | Contents |
 | --- | --- |
 | `summary.txt` | Human-readable summary and statistics |
-| `saves.csv` | One row per save, including incomplete saves; UTF-8 with BOM and CRLF for Excel |
+| `saves.csv` | One row per archived save, including incomplete saves; cheated saves are never listed; UTF-8 with BOM and CRLF for Excel |
 | `data.json` | The same per-save data and summary in JSON; UTF-8 without BOM |
+| `report.html` | Browser-viewable report with summary cards and the per-save table; UTF-8, English or Chinese labels |
 
-The `summary.txt` labels and CSV header/Yes-No values use the selected language. The `data.json` schema keeps English keys.
+The `summary.txt` labels, `report.html` and CSV header/Yes-No values use the selected language. The `data.json` schema keeps English keys.
 
 The export itself runs on a background thread and shows its progress and result on the title screen. CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed with a single quote so spreadsheet applications do not interpret save names as formulas.
+
+Exports use the run archive as their data source; valid saves removed from disk are still included in the exported lists, while cheated saves are not.
 
 Existing folders from older builds under `speedrunstats-exports/` are left untouched. New exports always go to `noresetstats-exports/`.
 
@@ -160,7 +187,7 @@ Requirements: a JDK 17 or newer (the output still targets Java 8) and network ac
 ./gradlew build
 ```
 
-On Windows use `gradlew.bat build`. The build output is `build/libs/NoResetStats-1.0.3+1.16.1.jar`. `build` also runs the core self-test; it can be run alone with `./gradlew selfTest`.
+On Windows use `gradlew.bat build`. The build output is `build/libs/NoResetStats-1.6.3+1.16.1.jar`. `build` also runs the core self-test; it can be run alone with `./gradlew selfTest`.
 
 GitHub Actions runs the same build and self-test on pushes and pull requests; pushing a tag beginning with `v` publishes the jar as a GitHub Release.
 
@@ -169,10 +196,11 @@ The older Windows-only `build.ps1` and `test.ps1` scripts are still included for
 ## Privacy and compatibility
 
 - No network access, telemetry or account data collection.
-- Reads local SpeedRunIGT logs and writes only the config, exports and normal Minecraft data.
+- Reads local SpeedRunIGT logs and normally writes only the config, the archive, exports and normal Minecraft data. After the player confirms the unfinished-save deletion warning, it deletes all world saves, the archive and exports to restart from zero.
 - The mod is client-only and does not change world generation or run timers.
 - SpeedRunIGT is a separate mod; NoResetStats only reads the result logs it produces.
 - SpeedRunAPI is optional; when installed, its Mod Configs menu exposes the NoResetStats language and display switches.
+- Atum is optional; when installed, its automatic reset/new-world flow passes through the same unfinished-save guard.
 - Not affiliated with Mojang, Microsoft, Fabric, SpeedRunIGT or SpeedRunAPI.
 
 ## License
