@@ -46,8 +46,8 @@ SpeedRunIGT 会把每局结果记录在对应世界的 `speedrunigt/logs/igt_tim
 
 ## 交流群
 
-- QQ 群：**<群号>**
-- 加群链接：<加群链接>
+- QQ 群：**<1134132952>**
+- 加群链接：<**点击链接加入群聊【nore交流群】：https://qm.qq.com/q/V403wuEgYq**>
 - 问题反馈和建议：[GitHub Issues](https://github.com/itz-hitomi/noresetstats/issues)
 
 ## 环境要求
