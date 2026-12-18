@@ -46,7 +46,7 @@ SpeedRunIGT stores each result in that world's `speedrunigt/logs/igt_timer.log`.
 
 ## Community
 
-- QQ group: **<群号>** — [Join group](<加群链接>)
+- QQ group: **<1134132952>** — [Join group](点击链接加入群聊【nore交流群】：https://qm.qq.com/q/xNNcYEy86W)
 - Bug reports and suggestions: [GitHub Issues](https://github.com/itz-hitomi/noresetstats/issues)
 
 ## Requirements
