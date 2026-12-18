@@ -44,6 +44,11 @@ SpeedRunIGT stores each result in that world's `speedrunigt/logs/igt_timer.log`.
 - With SpeedRunAPI installed, the NoResetStats config screen has a `Clean` button. It deletes old world folders while keeping unfinished saves, the PB and slowest saves, and the latest 10 completed saves (that are still on disk). The archive and evidence are kept, so statistics do not change.
 - Client-side and offline; normal use only reads your saves. No Fabric API is required.
 
+## Community
+
+- QQ group: **<群号>** — [Join group](<加群链接>)
+- Bug reports and suggestions: [GitHub Issues](https://github.com/itz-hitomi/noresetstats/issues)
+
 ## Requirements
 
 - Minecraft **1.16.1**
