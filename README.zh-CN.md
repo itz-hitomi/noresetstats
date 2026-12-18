@@ -44,6 +44,12 @@ SpeedRunIGT 会把每局结果记录在对应世界的 `speedrunigt/logs/igt_tim
 - 安装 SpeedRunAPI 后，NoResetStats 设置界面右下角会有“清理”按钮：保留未通关存档、PB、最差存档和最近 10 个仍在磁盘上的已通关存档，删除其他世界文件夹；归档和 evidence 不会删除，统计不变。
 - 纯客户端、离线；正常使用只读取存档，不需要 Fabric API。
 
+## 交流群
+
+- QQ 群：**<群号>**
+- 加群链接：<加群链接>
+- 问题反馈和建议：[GitHub Issues](https://github.com/itz-hitomi/noresetstats/issues)
+
 ## 环境要求
 
 - Minecraft **1.16.1**
